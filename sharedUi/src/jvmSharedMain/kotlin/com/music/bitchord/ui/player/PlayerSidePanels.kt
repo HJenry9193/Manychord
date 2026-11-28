@@ -64,6 +64,8 @@ fun LyricsSidePanel(
         lyricsUnavailable = lyricsUnavailable,
         loadingText = lyricsLoadingText,
         haptics = haptics,
+        title = song.title,
+        artist = song.artist,
     )
     // The provider drawer frosts this column, not the page beside it.
     val haze = remember { HazeState() }

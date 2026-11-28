@@ -449,6 +449,9 @@ dependencies {
     // ---- SMB file shares: pure-Java SMB2/3 client (listing + streaming) ----
     implementation("com.hierynomus:smbj:0.15.0")
 
+    // ---- WireGuard VPN tunnel ----
+    implementation("com.wireguard.android:tunnel:1.0.20260102")
+
     // ---- Automix: on-device beat/downbeat model (Beat This!, MIT-licensed) ----
     // onnxruntime-android 1.28.0 with libonnxruntime.so rebuilt from the same
     // tag holding only the operators Automix's two models use: ~25 MB less per

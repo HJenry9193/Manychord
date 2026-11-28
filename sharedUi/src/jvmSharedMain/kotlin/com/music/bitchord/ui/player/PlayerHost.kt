@@ -130,6 +130,9 @@ interface PlayerHost {
         trackId: String,
         lines: List<LyricLine>,
         targetLanguageTag: String,
+        title: String = "",
+        artist: String = "",
+        durationMs: Long = 0L,
     ): LyricsTranslationResult
 
     suspend fun romanizeLyrics(

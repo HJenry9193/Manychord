@@ -403,6 +403,8 @@ object InnerTubeXResolver {
         _sessionGeneration.update { it + 1 }
     }
 
+    fun hasExclusions(videoId: String): Boolean = excludedFor(videoId).isNotEmpty()
+
     private fun excludedFor(videoId: String): Set<String> {
         val entries = excluded[videoId] ?: return emptySet()
         val now = MonotonicClock.nowMs()
@@ -417,7 +419,7 @@ object InnerTubeXResolver {
     private const val PREMIUM_OPUS_KBPS = 256
     private const val EXCLUDE_MS = 10 * 60 * 1000L
     private const val MAX_REMEMBERED = 64
-    /** Off the cold-start path; the first tap on a track is rarely sooner. */
-    private const val WARM_DELAY_MS = 2_000L
+    /** Warm immediately in the background so the first track tap does not wait on cold setup. */
+    private const val WARM_DELAY_MS = 0L
     private const val KEPT_PLAYERS = 3
 }

@@ -1,11 +1,74 @@
 package com.music.bitchord
 
+import com.music.bitchord.data.lyrics.LyricLine
+import com.music.bitchord.data.lyrics.LyricWord
 import com.music.bitchord.data.lyrics.Musixmatch
+import com.music.bitchord.vpn.WireGuardVpnManager
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MusixmatchTest {
+
+    @Test
+    fun `crowd translations map onto lyric lines and split parenthetical backing vocals`() = runBlocking {
+        val original = listOf(
+            LyricLine(
+                timeMs = 1_000L,
+                text = "Hold me close",
+                words = listOf(LyricWord(1_000L, 2_500L, "Hold"), LyricWord(2_500L, 4_000L, "me close")),
+                background = LyricLine(
+                    timeMs = 2_000L,
+                    text = "(all night)",
+                    words = listOf(LyricWord(2_000L, 4_000L, "(all night)")),
+                ),
+            ),
+            LyricLine(
+                timeMs = 5_000L,
+                text = "Never let go!",
+            ),
+        )
+        val crowd = listOf(
+            Musixmatch.CrowdTranslation(
+                description = "날 꼭 안아줘 (밤새도록)",
+                subtitleMatchedLine = "Hold me close (all night)",
+            ),
+            Musixmatch.CrowdTranslation(
+                description = "절대 놓지 마",
+                matchedLine = "never let go",
+            ),
+        )
+
+        val mapped = Musixmatch.mapTranslationsToLines(original, crowd)
+        assertNotNull(mapped)
+        assertEquals("날 꼭 안아줘", mapped!![0].text)
+        assertEquals("(밤새도록)", mapped[0].background?.text)
+        assertEquals(1_000L, mapped[0].words.single().startMs)
+        assertEquals(4_000L, mapped[0].words.single().endMs)
+        assertEquals("절대 놓지 마", mapped[1].text)
+    }
+
+    @Test
+    fun `wireguard conf parser validates standard interface and peer config`() {
+        val sampleConf = """
+            [Interface]
+            PrivateKey = YAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=
+            Address = 10.0.0.2/32
+            DNS = 1.1.1.1
+
+            [Peer]
+            PublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=
+            Endpoint = 198.51.100.1:51820
+            AllowedIPs = 0.0.0.0/0, ::/0
+            PersistentKeepalive = 25
+        """.trimIndent()
+
+        val parsed = WireGuardVpnManager.parseConfig(sampleConf)
+        assertTrue(parsed.isSuccess)
+        assertEquals(1, parsed.getOrThrow().peers.size)
+    }
 
     @Test
     fun `rich sync keeps word timing and merges syllable fragments`() {

@@ -214,6 +214,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         initLastfm()
         // The public "apps open right now" count; see Presence.
         com.music.bitchord.data.presence.AndroidPresence.install(this)
+        com.music.bitchord.vpn.WireGuardVpnManager.install(this)
         backgroundInit.join()
     }
 

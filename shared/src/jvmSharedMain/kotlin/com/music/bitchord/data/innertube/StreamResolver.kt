@@ -517,6 +517,7 @@ object StreamResolver {
         playRefusedUpload: Boolean = false,
     ): Stream? {
         val skip = mutableSetOf<String>()
+        val hadExclusions = InnerTubeXResolver.hasExclusions(videoId)
         repeat(INNERTUBEX_ATTEMPTS) { attempt ->
             val found = try {
                 InnerTubeXResolver.extract(videoId, maxKbps, skip, requireM4a, uploaded, premiumAudio())
@@ -526,6 +527,10 @@ object StreamResolver {
                 TrackLog.w(TAG, "InnerTubeX failed for $videoId: ${e.javaClass.simpleName}: ${e.message}")
                 return null
             } ?: return null
+            if (attempt == 0 && !uploaded && !hadExclusions) {
+                TrackLog.d(TAG, "resolved $videoId via InnerTubeX ${found.profileId} @ ${found.kbps}kbps")
+                return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
+            }
             val verdict = timed("$videoId InnerTubeX ${found.profileId} probe") { probe(found.url) }
             if (verdict == Probe.OK) {
                 TrackLog.d(TAG, "resolved $videoId via InnerTubeX ${found.profileId} @ ${found.kbps}kbps")
@@ -935,13 +940,13 @@ object StreamResolver {
             .build()
     }
 
-    private const val PROBE_TIMEOUT_SECONDS = 6L
+    private const val PROBE_TIMEOUT_SECONDS = 3L
 
     /** Where googlevideo stops authorising some clients' URLs (InnerTubeX: "CDN 403 after 1 MiB"). */
     private const val AUTH_BOUNDARY_BYTES = 1024L * 1024
 
     /** How much of the answer must actually arrive, to catch a stalled body. */
-    private const val PROBE_READ_BYTES = 16L * 1024
+    private const val PROBE_READ_BYTES = 4L * 1024
 
     /**
      * A URL that [probe] cleared has been refused while actually playing.

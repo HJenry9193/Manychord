@@ -427,9 +427,22 @@ internal fun inPageOrder(shown: List<String>, page: List<String>): Boolean {
 
 
 class MainActivity : AppCompatActivity() {
+    private val vpnPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == RESULT_OK && AppSettings.wireguardEnabled.value) {
+            com.music.bitchord.vpn.WireGuardVpnManager.connect(this)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (AppSettings.wireguardEnabled.value && AppSettings.wireguardConfig.value.isNotBlank()) {
+            com.music.bitchord.vpn.WireGuardVpnManager.connect(this) { intent ->
+                vpnPermissionLauncher.launch(intent)
+            }
+        }
         // Before the composition, so a cold launch from a widget's artwork has
         // the request already standing by the time BitChordApp first reads it.
         PlayerDeepLink.consume(intent)
@@ -543,6 +556,13 @@ class MainActivity : AppCompatActivity() {
         PlayerDeepLink.consume(intent)
         JamInviteLink.consume(intent)
         MusicLink.consume(intent)
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            com.music.bitchord.vpn.WireGuardVpnManager.disconnect(applicationContext)
+        }
+        super.onDestroy()
     }
 }
 

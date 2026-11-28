@@ -1279,6 +1279,9 @@ fun NowPlayingScreen(
         lyricsUnavailable = lyricsUnavailable,
         loadingText = lyricsLoadingText,
         haptics = haptics,
+        title = song.title,
+        artist = song.artist,
+        durationMs = durationMs,
     )
     // The drawer holding the finished card, set the moment Share is confirmed.
     // Nothing is drawn here: the picture is a bitmap and a canvas, which is the

@@ -69,6 +69,16 @@ object LyricsRepository {
     /** Lyrics, and which source they turned out to come from. */
     data class Result(val source: LyricsSource, val lines: List<LyricLine>)
 
+    /** Track metadata remembered by videoId so on-demand translation can query Musixmatch by title and artist. */
+    data class TrackMeta(val title: String, val artist: String, val durationMs: Long)
+
+    fun trackFor(videoId: String): TrackMeta? = tracks[videoId]
+
+    fun rememberTrack(videoId: String, title: String, artist: String, durationMs: Long) {
+        if (videoId.isBlank() || (title.isBlank() && artist.isBlank())) return
+        tracks[videoId] = TrackMeta(title, artist, durationMs)
+    }
+
     /**
      * [sources] is the user's pick from Settings; anything not in it is not
      * contacted at all. An empty set means no lyrics, which is the same answer
@@ -113,6 +123,7 @@ object LyricsRepository {
         // rather than by whichever source thought to do it for itself.
         val searchTitle = title.forLyricsSearch()
         val searchArtist = artist.artistForLyricsSearch()
+        rememberTrack(videoId, searchTitle.ifBlank { title }, searchArtist.ifBlank { artist }, durationMs)
 
         // Settled before anyone is asked for words, so every source that can
         // name the recording does. What the caller knows beats what we worked
@@ -295,6 +306,12 @@ object LyricsRepository {
     private val isrcs: MutableMap<String, String> = Collections.synchronizedMap(
         object : LinkedHashMap<String, String>(REMEMBERED, 0.75f, true) {
             override fun removeEldestEntry(eldest: Map.Entry<String, String>) = size > REMEMBERED
+        },
+    )
+
+    private val tracks: MutableMap<String, TrackMeta> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, TrackMeta>(REMEMBERED, 0.75f, true) {
+            override fun removeEldestEntry(eldest: Map.Entry<String, TrackMeta>) = size > REMEMBERED
         },
     )
 

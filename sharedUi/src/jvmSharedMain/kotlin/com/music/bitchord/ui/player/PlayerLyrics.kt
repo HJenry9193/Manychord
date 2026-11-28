@@ -3117,6 +3117,9 @@ internal fun rememberLyricsTranslation(
     /** What the status line says while the lyrics are still being looked up. */
     loadingText: String,
     haptics: Haptics,
+    title: String = "",
+    artist: String = "",
+    durationMs: Long = 0L,
 ): LyricsTranslationUi {
     val reduceTranslationMotion by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val configuredLocale = appLanguageTag()
@@ -3216,6 +3219,9 @@ internal fun rememberLyricsTranslation(
                             trackId = trackId,
                             lines = source,
                             targetLanguageTag = translationLanguage,
+                            title = title,
+                            artist = artist,
+                            durationMs = durationMs,
                         )
                     ) {
                         is LyricsTranslationResult.Translated -> {

@@ -1409,4 +1409,12 @@
     <string name="drive_backup_row_subtitle">모든 기기에서 Replay 백업 및 동기화</string>
     <string name="drive_over_cellular">모바일 데이터로 동기화</string>
     <string name="drive_over_cellular_subtitle">끄면 자동 동기화가 Wi-Fi를 기다립니다</string>
+    <string name="wireguard_vpn">WireGuard VPN</string>
+    <string name="wireguard_vpn_subtitle">앱 실행 시 자동으로 연결하고 앱 종료 시 VPN을 끕니다</string>
+    <string name="wireguard_status_connected">연결됨 · %1$s</string>
+    <string name="wireguard_status_connecting">연결 중 · %1$s</string>
+    <string name="wireguard_status_error">연결 실패 · %1$s</string>
+    <string name="wireguard_config_file">WireGuard 설정 파일 (.conf)</string>
+    <string name="wireguard_config_select">탭하여 WireGuard .conf 파일 선택</string>
+    <string name="wireguard_config_invalid">올바르지 않은 WireGuard .conf 파일입니다: %1$s</string>
 </resources>

@@ -1501,4 +1501,12 @@
     <string name="replay_year_summary_minutes">Minutes listened</string>
     <string name="replay_year_mute">Mute the story</string>
     <string name="replay_year_unmute">Unmute the story</string>
+    <string name="wireguard_vpn" translatable="false">WireGuard VPN</string>
+    <string name="wireguard_vpn_subtitle" translatable="false">Automatically connects on app start and disconnects on exit</string>
+    <string name="wireguard_status_connected" translatable="false">Connected · %1$s</string>
+    <string name="wireguard_status_connecting" translatable="false">Connecting · %1$s</string>
+    <string name="wireguard_status_error" translatable="false">Connection failed · %1$s</string>
+    <string name="wireguard_config_file" translatable="false">WireGuard config (.conf)</string>
+    <string name="wireguard_config_select" translatable="false">Tap to select a WireGuard .conf file</string>
+    <string name="wireguard_config_invalid" translatable="false">Invalid WireGuard .conf file: %1$s</string>
 </resources>

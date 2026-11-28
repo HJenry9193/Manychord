@@ -8586,6 +8586,7 @@ class PlaybackService : MediaLibraryService() {
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        com.music.bitchord.vpn.WireGuardVpnManager.disconnect(applicationContext)
         if (AppSettings.stopOnTaskRemoved.value) {
             crossfade?.cancelAutoMixVisual()
             // A receiver left playing with nothing on the phone to drive it
@@ -8700,6 +8701,7 @@ class PlaybackService : MediaLibraryService() {
         NerdStats.forgetLastSession()
         localBitrateCache.clear()
         measuredBitrateCache.clear()
+        com.music.bitchord.vpn.WireGuardVpnManager.disconnect(applicationContext)
         super.onDestroy()
     }
 
@@ -10545,10 +10547,10 @@ class PlaybackService : MediaLibraryService() {
         const val BACK_BUFFER_MS = 30 * 1000
 
         /** Enough to cover the decoder's own latency, not seconds of dead air. */
-        const val START_PLAYBACK_MS = 500
+        const val START_PLAYBACK_MS = 150
 
         /** More room after a stall than at the start — see the load control. */
-        const val RESUME_PLAYBACK_MS = 2_000
+        const val RESUME_PLAYBACK_MS = 500
 
         /**
          * Outer cap on stream resolution. Individual client calls and probes
@@ -10752,7 +10754,7 @@ class PlaybackService : MediaLibraryService() {
          * failed source is released, so the discard needs a moment to land
          * before the same track is asked for again.
          */
-        const val RECOVERY_DELAY_MS = 350L
+        const val RECOVERY_DELAY_MS = 150L
 
         /** Avoid hammering the radio endpoint while an empty AutoPlay queue heals. */
         const val AUTOPLAY_EMPTY_REFRESH_DELAY_MS = 2_000L

@@ -67,11 +67,9 @@ object LyricsTranslation {
 
     private const val ENDPOINT = "https://translate.googleapis.com/translate_a/single"
     private const val INPUT_TOOLS_ENDPOINT = "https://inputtools.google.com/request"
-    // Version 3 invalidates answers cached before the Latin-script retry existed;
-    // otherwise a song that once came back untranslated would never take the
-    // repaired path after the app is updated.
-    private const val CACHE_VERSION = 3
-    private const val CACHE_DIRECTORY = "lyrics_translation_v3"
+    // Version 4 invalidates answers cached before switching lyric translation to Musixmatch.
+    private const val CACHE_VERSION = 4
+    private const val CACHE_DIRECTORY = "lyrics_translation_v4"
     private const val MAX_CACHE_BYTES = 2L * 1024L * 1024L
     private const val MAX_BATCH_CHARS = 3_500
     private const val MAX_PARALLEL_REQUESTS = 2
@@ -142,12 +140,10 @@ object LyricsTranslation {
         trackId: String,
         lines: List<LyricLine>,
         targetLanguageTag: String,
+        title: String = "",
+        artist: String = "",
+        durationMs: Long = 0L,
     ): Result {
-        // Sent as given rather than reduced to a base language: zh-CN and
-        // zh-TW are the same language in two scripts, and canonicalising either
-        // to "zh" hands back Simplified whichever one was asked for. The
-        // narrowing is still done, but only where it belongs — in
-        // [sameLanguage], which is asking a different question.
         val target = targetLanguageTag.trim()
         if (target.isBlank() || lines.isEmpty()) return Result.Unavailable
 
@@ -169,62 +165,37 @@ object LyricsTranslation {
             }
         }
 
-        val batches = batches(slots)
-        val answers = coroutineScope {
-            // Two short requests at a time keeps a long lyric fast without
-            // competing with playback for every connection in the pool.
-            batches.chunked(MAX_PARALLEL_REQUESTS).flatMap { group ->
-                group.map { batch -> async { requestBatch(batch, target) } }.awaitAll()
-            }
+        val trackMeta = LyricsRepository.trackFor(trackId)
+        val resolvedTitle = title.ifBlank { trackMeta?.title.orEmpty() }
+        val resolvedArtist = artist.ifBlank { trackMeta?.artist.orEmpty() }
+        val resolvedDurationMs = durationMs.takeIf { it > 0L } ?: trackMeta?.durationMs ?: 0L
+
+        val mxm = Musixmatch.translate(
+            title = resolvedTitle,
+            artist = resolvedArtist,
+            durationMs = resolvedDurationMs,
+            lines = lines,
+            targetLanguageTag = target,
+        ) ?: return Result.Unavailable
+
+        val translatedSlots = flatten(mxm.lines)
+        if (translatedSlots.size == slots.size) {
+            val translatedTexts = translatedSlots.map { it.text }
+            val entry = CachedTranslation(
+                sourceLanguage = mxm.sourceLanguage,
+                targetLanguage = target,
+                texts = translatedTexts,
+            )
+            memory.put(cacheKey, entry)
+            writeCache(cacheKey, entry)
         }
-        if (answers.any { it == null }) return Result.Unavailable
-        val complete = answers.filterNotNull()
-        val source = complete
-            .groupBy { canonicalLanguage(it.sourceLanguage) }
-            .maxByOrNull { (_, values) -> values.sumOf { it.sourceWeight } }
-            ?.key
-            .orEmpty()
-        if (source.isBlank()) return Result.Unavailable
 
-        var translated = complete.flatMap { it.translations }
-        if (translated.size != slots.size) return Result.Unavailable
-
-        // Google's ordinary auto-detection understands many Latin-script
-        // Hindi/Urdu/Punjabi lyrics, but its NMT occasionally returns whole
-        // phrases unchanged ("tera hone laga hoon" is a common example). If a
-        // sizeable part of a Latin-script source survived untouched, use
-        // Google's Input Tools to restore the detected language's native script
-        // and translate that. Keep the first answer unless the retry actually
-        // transforms more of the song, so names and genuinely bilingual lyrics
-        // do not get worse merely because they contain Latin text.
-        if (
-            !sameLanguage(source, target) &&
-            predominantlyLatin(slots) &&
-            unchangedWeight(slots, translated) * 3 >= slots.sumOf { it.text.length }
-        ) {
-            val retried = retryRomanizedTranslation(batches, source, target)
-            if (
-                retried != null &&
-                retried.size == slots.size &&
-                unchangedWeight(slots, retried) < unchangedWeight(slots, translated)
-            ) {
-                translated = retried
-            }
-        }
-        val entry = CachedTranslation(
-            sourceLanguage = source,
-            targetLanguage = target,
-            texts = translated,
-        )
-        memory.put(cacheKey, entry)
-        writeCache(cacheKey, entry)
-
-        return if (sameLanguage(source, target)) {
-            Result.SameLanguage(source)
+        return if (mxm.sameLanguage) {
+            Result.SameLanguage(mxm.sourceLanguage)
         } else {
             Result.Translated(
-                lines = rebuild(lines, slots, translated),
-                sourceLanguage = source,
+                lines = mxm.lines,
+                sourceLanguage = mxm.sourceLanguage,
                 fromCache = false,
             )
         }

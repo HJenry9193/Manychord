@@ -780,6 +780,11 @@ object AppSettings {
     val smbUsername = MutableStateFlow("")
     val smbPassword = MutableStateFlow("")
 
+    // ── WireGuard VPN ────────────────────────────────────────────────────
+    val wireguardEnabled = MutableStateFlow(false)
+    val wireguardConfig = MutableStateFlow("")
+    val wireguardConfigName = MutableStateFlow("")
+
     /**
      * Browse ids of the playlists pinned to the top of the Library tab, in the
      * order they were pinned.
@@ -1211,6 +1216,9 @@ object AppSettings {
         smbBasePath.value = prefs.getString(KEY_SMB_BASE_PATH, "").orEmpty()
         smbUsername.value = prefs.getString(KEY_SMB_USERNAME, "").orEmpty()
         smbPassword.value = authStore.smbPassword.orEmpty()
+        wireguardEnabled.value = prefs.getBoolean(KEY_WIREGUARD_ENABLED, false)
+        wireguardConfig.value = secret(KEY_WIREGUARD_CONFIG)
+        wireguardConfigName.value = prefs.getString(KEY_WIREGUARD_CONFIG_NAME, "").orEmpty()
         com.music.bitchord.data.smb.SmbAuth.update(
             smbHost.value,
             smbShare.value,
@@ -2234,6 +2242,25 @@ object AppSettings {
         setSmbPassword("")
     }
 
+    fun setWireguardEnabled(value: Boolean) {
+        wireguardEnabled.value = value
+        prefs.edit().putBoolean(KEY_WIREGUARD_ENABLED, value).apply()
+    }
+
+    fun setWireguardConfig(configText: String, fileName: String) {
+        val normalizedConfig = configText.trim()
+        val normalizedName = fileName.trim()
+        wireguardConfig.value = normalizedConfig
+        wireguardConfigName.value = normalizedName
+        putSecret(KEY_WIREGUARD_CONFIG, normalizedConfig)
+        prefs.edit().putString(KEY_WIREGUARD_CONFIG_NAME, normalizedName).apply()
+    }
+
+    fun clearWireguardConfig() {
+        setWireguardEnabled(false)
+        setWireguardConfig("", "")
+    }
+
     private fun publishSmbAuth() {
         if (!this::prefs.isInitialized || !this::authStore.isInitialized) return
         com.music.bitchord.data.smb.SmbAuth.update(
@@ -2371,6 +2398,7 @@ object AppSettings {
         KEY_LISTENBRAINZ_TOKEN,
         KEY_SPOTIFY_SPDC_TOKEN,
         KEY_PAXSENIX_API_KEY,
+        KEY_WIREGUARD_CONFIG,
     )
 
     /**
@@ -2521,6 +2549,9 @@ object AppSettings {
     private const val KEY_SMB_SHARE = "smb_share"
     private const val KEY_SMB_BASE_PATH = "smb_base_path"
     private const val KEY_SMB_USERNAME = "smb_username"
+    private const val KEY_WIREGUARD_ENABLED = "wireguard_enabled"
+    private const val KEY_WIREGUARD_CONFIG = "wireguard_config"
+    private const val KEY_WIREGUARD_CONFIG_NAME = "wireguard_config_name"
     private const val KEY_PINNED_PLAYLISTS = "pinned_playlists"
 
     private const val KEY_LASTFM_ENABLED = "lastfm_enabled"
