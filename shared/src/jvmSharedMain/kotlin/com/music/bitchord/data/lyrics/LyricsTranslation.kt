@@ -66,10 +66,9 @@ object LyricsTranslation {
     }
 
     private const val ENDPOINT = "https://translate.googleapis.com/translate_a/single"
-    private const val INPUT_TOOLS_ENDPOINT = "https://inputtools.google.com/request"
-    // Version 4 invalidates answers cached before switching lyric translation to Musixmatch.
-    private const val CACHE_VERSION = 4
-    private const val CACHE_DIRECTORY = "lyrics_translation_v4"
+    // Version 8 invalidates answers cached before WireGuard proxy bypass and regex multi-line alignment.
+    private const val CACHE_VERSION = 8
+    private const val CACHE_DIRECTORY = "lyrics_translation_v8"
     private const val MAX_CACHE_BYTES = 2L * 1024L * 1024L
     private const val MAX_BATCH_CHARS = 3_500
     private const val MAX_PARALLEL_REQUESTS = 2
@@ -104,7 +103,8 @@ object LyricsTranslation {
     @Volatile
     var cacheDir: File? = null
     private val client by lazy {
-        Http.client.newBuilder()
+        Http.directClient.newBuilder()
+            .proxy(java.net.Proxy.NO_PROXY)
             .callTimeout(12, TimeUnit.SECONDS)
             .connectTimeout(5, TimeUnit.SECONDS)
             .build()
@@ -166,39 +166,87 @@ object LyricsTranslation {
         }
 
         val trackMeta = LyricsRepository.trackFor(trackId)
-        val resolvedTitle = title.ifBlank { trackMeta?.title.orEmpty() }
-        val resolvedArtist = artist.ifBlank { trackMeta?.artist.orEmpty() }
+        val resolvedTitle = combineBilingualMetadata(title, trackMeta?.title).ifBlank { title }
+        val resolvedArtist = combineBilingualMetadata(artist, trackMeta?.artist).ifBlank { artist }
         val resolvedDurationMs = durationMs.takeIf { it > 0L } ?: trackMeta?.durationMs ?: 0L
+        val resolvedIsrc = LyricsRepository.isrcFor(trackId)
 
+        // Fast short-circuit: if the target language is Korean (`ko`) and the song's lyrics are already
+        // predominantly Hangul (>= 35% of letters are Hangul, e.g. K-pop songs like "옥탑방", "APT."),
+        // skip the network round-trip to Musixmatch for Korean-to-Korean translation unless embedded
+        // TTML translations exist.
+        val ttmlTranslated = TtmlLyrics.translateFromAnnotations(lines, target)
+        if (canonicalLanguage(target) == "ko" && ttmlTranslated == null && isPredominantlyHangul(slots)) {
+            return Result.SameLanguage("ko")
+        }
+
+        // 1. Query Musixmatch crowd-curated human translation (with 4-pass line matching & multi-line splitting).
         val mxm = Musixmatch.translate(
             title = resolvedTitle,
             artist = resolvedArtist,
             durationMs = resolvedDurationMs,
             lines = lines,
             targetLanguageTag = target,
-        ) ?: return Result.Unavailable
+            isrc = resolvedIsrc,
+        )
 
-        val translatedSlots = flatten(mxm.lines)
-        if (translatedSlots.size == slots.size) {
-            val translatedTexts = translatedSlots.map { it.text }
-            val entry = CachedTranslation(
-                sourceLanguage = mxm.sourceLanguage,
-                targetLanguage = target,
-                texts = translatedTexts,
-            )
-            memory.put(cacheKey, entry)
-            writeCache(cacheKey, entry)
+        if (mxm != null) {
+            // Merge any lines that Musixmatch left untranslated with embedded TTML translations if present.
+            val mergedLines = if (ttmlTranslated != null && ttmlTranslated.size == mxm.lines.size) {
+                mxm.lines.mapIndexed { idx, mxmLine ->
+                    val origLine = lines.getOrNull(idx) ?: return@mapIndexed mxmLine
+                    val ttmlLine = ttmlTranslated[idx]
+                    val useTtmlLead = comparable(mxmLine.text) == comparable(origLine.text) &&
+                        comparable(ttmlLine.text) != comparable(origLine.text)
+                    if (useTtmlLead) ttmlLine else mxmLine
+                }
+            } else {
+                mxm.lines
+            }
+
+            val translatedSlots = flatten(mergedLines)
+            if (translatedSlots.size == slots.size) {
+                val translatedTexts = translatedSlots.map { it.text }
+                val entry = CachedTranslation(
+                    sourceLanguage = mxm.sourceLanguage,
+                    targetLanguage = target,
+                    texts = translatedTexts,
+                )
+                memory.put(cacheKey, entry)
+                writeCache(cacheKey, entry)
+            }
+
+            return if (mxm.sameLanguage && ttmlTranslated == null) {
+                Result.SameLanguage(mxm.sourceLanguage)
+            } else {
+                Result.Translated(
+                    lines = mergedLines,
+                    sourceLanguage = mxm.sourceLanguage,
+                    fromCache = false,
+                )
+            }
         }
 
-        return if (mxm.sameLanguage) {
-            Result.SameLanguage(mxm.sourceLanguage)
-        } else {
-            Result.Translated(
-                lines = mxm.lines,
-                sourceLanguage = mxm.sourceLanguage,
+        if (ttmlTranslated != null) {
+            val translatedSlots = flatten(ttmlTranslated)
+            if (translatedSlots.size == slots.size) {
+                val translatedTexts = translatedSlots.map { it.text }
+                val entry = CachedTranslation(
+                    sourceLanguage = "und",
+                    targetLanguage = target,
+                    texts = translatedTexts,
+                )
+                memory.put(cacheKey, entry)
+                writeCache(cacheKey, entry)
+            }
+            return Result.Translated(
+                lines = ttmlTranslated,
+                sourceLanguage = "und",
                 fromCache = false,
             )
         }
+
+        return Result.Unavailable
     }
 
     suspend fun romanize(
@@ -209,13 +257,17 @@ object LyricsTranslation {
         if (lines.isEmpty()) return RomanizationResult.Unavailable
         val slots = flatten(lines)
         if (slots.isEmpty()) return RomanizationResult.Unavailable
-        if (!hasNonLatinLetters(slots)) return RomanizationResult.AlreadyRomanized
+        val target = targetLanguageTag.trim().ifBlank { "en" }
+        val targetBase = canonicalLanguage(target).ifBlank { "en" }
+        val isKoreanTarget = targetBase == "ko"
 
-        // Romanization always ends in Latin script. The translation destination
-        // is still sent as `tl` because the web endpoint requires it, but it is
-        // deliberately excluded from this cache key: changing "translate to"
-        // cannot change how the source language is pronounced.
-        val cacheKey = cacheKey(trackId, "romanize", slots)
+        if (isKoreanTarget) {
+            if (!hasNonHangulLetters(slots)) return RomanizationResult.AlreadyRomanized
+        } else {
+            if (!hasNonLatinLetters(slots)) return RomanizationResult.AlreadyRomanized
+        }
+
+        val cacheKey = cacheKey(trackId, "romanize:$targetBase", slots)
         val cached = memory.get(cacheKey) ?: readCache(cacheKey)?.also {
             memory.put(cacheKey, it)
         }
@@ -227,39 +279,150 @@ object LyricsTranslation {
             )
         }
 
-        val target = targetLanguageTag.trim().ifBlank { "en" }
+        // 1. Prefer embedded TTML <head><transliterations> (SGTTML.m) or SpicyLyrics TransliteratedText (SpicyLyrics.m).
+        // When the target/app language is Korean (isKoreanTarget), only use embedded Latin transliterations for
+        // non-Hangul lines (e.g. Japanese Kanji/Kana -> Romaji -> Hangul). If a line is ALREADY in Hangul
+        // (e.g. "옥탑방 (Rooftop)", "아파트 아파트"), converting Apple Music's ko-Latn romanization ("apateu")
+        // back to Hangul produces gibberish ("어 패 테어") instead of preserving the original Hangul!
+        val embeddedRomanized = TtmlLyrics.romanizeFromAnnotations(lines)
+            ?: SpicyLyrics.romanizeFromAnnotations(lines)
+        if (embeddedRomanized != null) {
+            val romanizedSlots = flatten(embeddedRomanized)
+            if (romanizedSlots.size == slots.size) {
+                val isJa = songContainsKana(slots)
+                val finalTexts = romanizedSlots.mapIndexed { idx, rSlot ->
+                    val origSlot = slots[idx]
+                    val origText = origSlot.text
+                    when {
+                        origSlot.sectionHeader -> origText
+                        isKoreanTarget -> {
+                            // If this line has no non-Hangul/non-Latin characters (or is already Hangul + English),
+                            // convert the original line directly so Hangul stays intact and only foreign words are transcribed.
+                            val hasNonHangulNonLatin = origText.codePoints().anyMatch { cp ->
+                                Character.isLetter(cp) &&
+                                    Character.UnicodeScript.of(cp) != Character.UnicodeScript.HANGUL &&
+                                    Character.UnicodeScript.of(cp) != Character.UnicodeScript.LATIN
+                            }
+                            if (!hasNonHangulNonLatin) {
+                                HangulPronunciation.toHangulLine(origText, "en")
+                            } else {
+                                val baseRom = if (comparable(rSlot.text) == comparable(origText)) {
+                                    offlineRomanizeLine(origText, isJa) ?: rSlot.text
+                                } else {
+                                    rSlot.text
+                                }
+                                HangulPronunciation.toHangulLine(baseRom, if (isJa) "ja" else "und")
+                            }
+                        }
+                        else -> {
+                            if (comparable(rSlot.text) == comparable(origText)) {
+                                offlineRomanizeLine(origText, isJa) ?: rSlot.text
+                            } else {
+                                rSlot.text
+                            }
+                        }
+                    }
+                }
+                if (unchangedWeight(slots, finalTexts) < slots.sumOf { it.text.length }) {
+                    val entry = CachedTranslation(
+                        sourceLanguage = if (isJa) "ja" else "und",
+                        targetLanguage = targetBase,
+                        texts = finalTexts,
+                    )
+                    memory.put(cacheKey, entry)
+                    writeCache(cacheKey, entry)
+                    return RomanizationResult.Romanized(
+                        lines = rebuild(lines, slots, finalTexts),
+                        sourceLanguage = if (isJa) "ja" else "und",
+                        fromCache = false,
+                    )
+                }
+            }
+        }
+
+        // 2. When the target/app language is Korean and the lyrics contain only Hangul and/or Latin letters
+        // (no Kanji, Kana, Cyrillic, Arabic, etc.), convert any Latin tokens directly into Korean Hangul
+        // pronunciation while preserving existing Hangul characters untouched.
+        if (isKoreanTarget && !hasNonHangulNonLatinLetters(slots)) {
+            val hangulTexts = slots.map { slot ->
+                if (slot.sectionHeader) slot.text else HangulPronunciation.toHangulLine(slot.text, "en")
+            }
+            if (unchangedWeight(slots, hangulTexts) == slots.sumOf { it.text.length }) {
+                return RomanizationResult.AlreadyRomanized
+            }
+            val entry = CachedTranslation(
+                sourceLanguage = "en",
+                targetLanguage = targetBase,
+                texts = hangulTexts,
+            )
+            memory.put(cacheKey, entry)
+            writeCache(cacheKey, entry)
+            return RomanizationResult.Romanized(
+                lines = rebuild(lines, slots, hangulTexts),
+                sourceLanguage = "en",
+                fromCache = false,
+            )
+        }
+
+        val isJapaneseSong = songContainsKana(slots)
         val batches = batches(slots)
         val answers = coroutineScope {
             batches.chunked(MAX_PARALLEL_REQUESTS).flatMap { group ->
                 group.map { batch -> async { requestRomanizationBatch(batch, target) } }.awaitAll()
             }
         }
-        if (answers.any { it == null }) return RomanizationResult.Unavailable
         val complete = answers.filterNotNull()
         val source = complete
             .groupBy { canonicalLanguage(it.sourceLanguage) }
             .maxByOrNull { (_, values) -> values.sumOf { it.sourceWeight } }
             ?.key
             .orEmpty()
-        val romanized = complete.flatMap { it.translations }
-        if (source.isBlank() || romanized.size != slots.size) return RomanizationResult.Unavailable
+            .ifBlank { if (isJapaneseSong) "ja" else "" }
+        val rawRomanized = if (answers.none { it == null }) {
+            complete.flatMap { it.translations }
+        } else {
+            emptyList()
+        }
+
+        // 3. Apply `.example/tweak/Sources/Shared/Lyrics/Romanise.m` offline ICU transliteration fallback
+        // (`Any-Latin; Latin-ASCII` / `Any-Latin; [[:P:][:Zs:]] Latin-ASCII`) whenever `dt=rm` is unavailable
+        // or left non-Latin characters untransliterated.
+        val latinBase = slots.mapIndexed { idx, slot ->
+            val candidate = rawRomanized.getOrNull(idx)?.takeIf { it.isNotBlank() }
+            if (slot.sectionHeader) {
+                slot.text
+            } else if (candidate != null && !containsNonLatinLetters(candidate)) {
+                candidate
+            } else {
+                offlineRomanizeLine(candidate ?: slot.text, isJapaneseSong) ?: candidate ?: slot.text
+            }
+        }
+
+        val romanized = if (isKoreanTarget) {
+            latinBase.mapIndexed { idx, text ->
+                if (slots[idx].sectionHeader) slots[idx].text
+                else HangulPronunciation.toHangulLine(text, source)
+            }
+        } else {
+            latinBase
+        }
+
+        if (romanized.size != slots.size) return RomanizationResult.Unavailable
         if (unchangedWeight(slots, romanized) == slots.sumOf { it.text.length }) {
-            // Non-Latin input reached this point, so an unchanged response is
-            // an unsupported/failed romanization rather than an already-Latin
-            // lyric. The fast all-Latin check above handles the real no-op case.
             return RomanizationResult.Unavailable
         }
 
+        val resolvedSource = source.ifBlank { "und" }
         val entry = CachedTranslation(
-            sourceLanguage = source,
-            targetLanguage = "Latn",
+            sourceLanguage = resolvedSource,
+            targetLanguage = targetBase,
             texts = romanized,
         )
         memory.put(cacheKey, entry)
         writeCache(cacheKey, entry)
         return RomanizationResult.Romanized(
             lines = rebuild(lines, slots, romanized),
-            sourceLanguage = source,
+            sourceLanguage = resolvedSource,
             fromCache = false,
         )
     }
@@ -314,43 +477,6 @@ object LyricsTranslation {
 
     private fun marker(index: Int): String = "\uE000${index.toString().padStart(4, '0')}\uE001"
 
-    private suspend fun requestBatch(
-        batch: Batch,
-        target: String,
-        sourceLanguage: String = "auto",
-    ): BatchAnswer? {
-        val body = FormBody.Builder()
-            .add("client", "dict-chrome-ex")
-            .add("sl", sourceLanguage)
-            .add("tl", target)
-            .add("dt", "t")
-            .add("q", batch.payload)
-            .build()
-        val request = Request.Builder()
-            .url(ENDPOINT)
-            .header("User-Agent", "BitChord/1.7.1")
-            .header("Accept", "application/json")
-            .post(body)
-            .build()
-        val response = try {
-            client.newCall(request).awaitBody()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: IOException) {
-            return null
-        }
-        return runCatching {
-            val root = json.parseToJsonElement(response).jsonArray
-            val translatedBody = root[0].jsonArray.joinToString(separator = "") { segment ->
-                segment.jsonArray.getOrNull(0)?.jsonPrimitive?.contentOrNull.orEmpty()
-            }
-            val source = root.getOrNull(2)?.jsonPrimitive?.contentOrNull.orEmpty()
-            val parts = splitMarked(translatedBody)
-            if (parts.size != batch.slots.size || parts.any { it.isBlank() }) return@runCatching null
-            BatchAnswer(parts, source, batch.payload.length)
-        }.getOrNull()
-    }
-
     private suspend fun requestRomanizationBatch(batch: Batch, target: String): BatchAnswer? {
         val body = FormBody.Builder()
             .add("client", "dict-chrome-ex")
@@ -386,55 +512,6 @@ object LyricsTranslation {
         }.getOrNull()
     }
 
-    private suspend fun retryRomanizedTranslation(
-        batches: List<Batch>,
-        sourceLanguage: String,
-        target: String,
-    ): List<String>? = coroutineScope {
-        val source = canonicalLanguage(sourceLanguage)
-        if (source.isBlank() || source == "en") return@coroutineScope null
-        val answers = batches.chunked(MAX_PARALLEL_REQUESTS).flatMap { group ->
-            group.map { batch ->
-                async {
-                    val nativePayload = requestNativeScript(batch.payload, source) ?: return@async null
-                    requestBatch(batch.copy(payload = nativePayload), target, source)
-                }
-            }.awaitAll()
-        }
-        if (answers.any { it == null }) null else answers.filterNotNull().flatMap { it.translations }
-    }
-
-    private suspend fun requestNativeScript(text: String, sourceLanguage: String): String? {
-        val body = FormBody.Builder()
-            .add("text", text)
-            .add("itc", "$sourceLanguage-t-i0-und")
-            .add("num", "1")
-            .add("cp", "0")
-            .add("cs", "1")
-            .add("ie", "utf-8")
-            .add("oe", "utf-8")
-            .build()
-        val request = Request.Builder()
-            .url(INPUT_TOOLS_ENDPOINT)
-            .header("User-Agent", "BitChord/1.7.1")
-            .header("Accept", "application/json")
-            .post(body)
-            .build()
-        val response = try {
-            client.newCall(request).awaitBody()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: IOException) {
-            return null
-        }
-        return runCatching {
-            val root = json.parseToJsonElement(response).jsonArray
-            if (root.getOrNull(0)?.jsonPrimitive?.contentOrNull != "SUCCESS") return@runCatching null
-            root[1].jsonArray[0].jsonArray[1].jsonArray[0].jsonPrimitive.contentOrNull
-                ?.takeIf { it.isNotBlank() }
-        }.getOrNull()
-    }
-
     private fun predominantlyLatin(slots: List<TextSlot>): Boolean {
         var latin = 0
         var other = 0
@@ -450,8 +527,80 @@ object LyricsTranslation {
     }
 
     private fun hasNonLatinLetters(slots: List<TextSlot>): Boolean = slots.any { slot ->
+        containsNonLatinLetters(slot.text)
+    }
+
+    private fun containsNonLatinLetters(text: String): Boolean =
+        text.codePoints().anyMatch { codePoint ->
+            Character.isLetter(codePoint) &&
+                Character.UnicodeScript.of(codePoint) != Character.UnicodeScript.LATIN
+        }
+
+    private fun songContainsKana(slots: List<TextSlot>): Boolean = slots.any { slot ->
+        slot.text.any { ch ->
+            val code = ch.code
+            code in 0x3040..0x309F || code in 0x30A0..0x30FF
+        }
+    }
+
+    /**
+     * Port of `SGLyricsRomanised(NSString *line, BOOL japanese)` from
+     * `.example/tweak/Sources/Shared/Lyrics/Romanise.m`:
+     * Uses Android/ICU `Transliterator` (`Any-Latin; [[:P:][:Zs:]] Latin-ASCII` for Han so Pinyin tone
+     * marks survive, or `Any-Latin; Latin-ASCII` otherwise) when available on the runtime, falling back
+     * to Kana-to-Romaji conversion on plain JVM tests.
+     */
+    internal fun offlineRomanizeLine(line: String, japanese: Boolean): String? {
+        if (line.isEmpty() || !containsNonLatinLetters(line)) return null
+        val hasHan = line.codePoints().anyMatch { cp ->
+            Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN
+        }
+        val transformId = if (hasHan && !japanese) {
+            "Any-Latin; [[:P:][:Zs:]] Latin-ASCII"
+        } else {
+            "Any-Latin; Latin-ASCII"
+        }
+        val icuResult = runCatching {
+            val clazz = Class.forName("android.icu.text.Transliterator")
+            val getInstance = clazz.getMethod("getInstance", String::class.java)
+            val transliterator = getInstance.invoke(null, transformId)
+            val transliterate = clazz.getMethod("transliterate", String::class.java)
+            (transliterate.invoke(transliterator, line) as? String)?.trim()
+        }.getOrNull()
+        if (!icuResult.isNullOrBlank() && icuResult != line) {
+            return icuResult
+        }
+        return null
+    }
+
+    private fun hasNonHangulLetters(slots: List<TextSlot>): Boolean = slots.any { slot ->
         slot.text.codePoints().anyMatch { codePoint ->
             Character.isLetter(codePoint) &&
+                Character.UnicodeScript.of(codePoint) != Character.UnicodeScript.HANGUL
+        }
+    }
+
+    private fun isPredominantlyHangul(slots: List<TextSlot>): Boolean {
+        var hangul = 0
+        var totalLetters = 0
+        slots.forEach { slot ->
+            if (slot.sectionHeader) return@forEach
+            slot.text.codePoints().forEach { cp ->
+                if (Character.isLetter(cp)) {
+                    totalLetters++
+                    if (Character.UnicodeScript.of(cp) == Character.UnicodeScript.HANGUL) {
+                        hangul++
+                    }
+                }
+            }
+        }
+        return totalLetters > 0 && hangul * 100 / totalLetters >= 35
+    }
+
+    private fun hasNonHangulNonLatinLetters(slots: List<TextSlot>): Boolean = slots.any { slot ->
+        slot.text.codePoints().anyMatch { codePoint ->
+            Character.isLetter(codePoint) &&
+                Character.UnicodeScript.of(codePoint) != Character.UnicodeScript.HANGUL &&
                 Character.UnicodeScript.of(codePoint) != Character.UnicodeScript.LATIN
         }
     }

@@ -55,7 +55,8 @@ object Genius {
     private val json by lazy { Json { ignoreUnknownKeys = true; isLenient = true } }
 
     private val httpClient by lazy {
-        Http.client.newBuilder()
+        Http.directClient.newBuilder()
+            .proxy(java.net.Proxy.NO_PROXY)
             .callTimeout(8, TimeUnit.SECONDS)
             .connectTimeout(4, TimeUnit.SECONDS)
             .build()
@@ -97,6 +98,12 @@ object Genius {
             .trim()
 
         val searchAttempts = mutableListOf<SearchAttempt>()
+
+        for ((candTitle, candArtist) in searchQueriesFor(extractedTitle, extractedArtist)) {
+            if (candArtist.isNotBlank() && candTitle.isNotBlank()) {
+                searchAttempts.add(SearchAttempt("$candArtist $candTitle".trim(), candTitle, candArtist))
+            }
+        }
 
         // 1. Extracted artist + extracted title
         if (extractedArtist.isNotBlank() && extractedTitle.isNotBlank()) {
@@ -169,24 +176,45 @@ object Genius {
         targetArtist: String,
     ): JsonObject? {
         if (candidates.isEmpty()) return null
+        val targetTitles = targetTitle.titleCandidatesForLyricsSearch()
+            .map { it.lowercase(Locale.ROOT) }
+            .filter { it.isNotBlank() }
+            .ifEmpty { listOf(targetTitle.lowercase(Locale.ROOT)) }
+        val targetArtists = targetArtist.artistCandidatesForLyricsSearch()
+            .map { it.lowercase(Locale.ROOT) }
+            .filter { it.isNotBlank() }
+            .ifEmpty { listOf(targetArtist.lowercase(Locale.ROOT)) }
         val normTitle = targetTitle.lowercase(Locale.ROOT)
-        val normArtist = targetArtist.lowercase(Locale.ROOT)
 
         val scored = candidates.mapNotNull { item ->
             val title = item["title"]?.jsonPrimitive?.contentOrNull?.lowercase(Locale.ROOT) ?: ""
             val artist = item["artist_names"]?.jsonPrimitive?.contentOrNull?.lowercase(Locale.ROOT) ?: ""
+            val itemTitles = title.titleCandidatesForLyricsSearch()
+                .map { it.lowercase(Locale.ROOT) }
+                .filter { it.isNotBlank() }
+                .ifEmpty { listOf(title) }
+            val itemArtists = artist.artistCandidatesForLyricsSearch()
+                .map { it.lowercase(Locale.ROOT) }
+                .filter { it.isNotBlank() }
+                .ifEmpty { listOf(artist) }
             var score = 0
 
-            val titleMatches = normTitle.isNotBlank() && (title == normTitle || title.contains(normTitle) || normTitle.contains(title))
-            val artistMatches = normArtist.isNotBlank() && (artist == normArtist || artist.contains(normArtist) || normArtist.contains(artist))
+            val exactTitle = itemTitles.any { it in targetTitles }
+            val titleMatches = exactTitle || itemTitles.any { itTitle ->
+                targetTitles.any { tTitle -> tTitle.isNotBlank() && (itTitle.contains(tTitle) || tTitle.contains(itTitle)) }
+            }
+            val exactArtist = itemArtists.any { it in targetArtists }
+            val artistMatches = exactArtist || itemArtists.any { itArtist ->
+                targetArtists.any { tArtist -> tArtist.isNotBlank() && (itArtist.contains(tArtist) || tArtist.contains(itArtist)) }
+            }
 
             if (!titleMatches && !artistMatches) return@mapNotNull null
 
-            if (title == normTitle) score += 50
+            if (exactTitle) score += 50
             else if (titleMatches) score += 25
 
             if (artistMatches) {
-                if (artist == normArtist) score += 40
+                if (exactArtist) score += 40
                 else score += 20
             }
 

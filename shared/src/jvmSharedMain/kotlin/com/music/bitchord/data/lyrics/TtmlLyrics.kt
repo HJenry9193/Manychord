@@ -3,6 +3,8 @@ package com.music.bitchord.data.lyrics
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.StringReader
+import java.util.Collections
+import java.util.Locale
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 import org.xml.sax.InputSource
@@ -24,10 +26,30 @@ import org.xml.sax.InputSource
  * between them ("e" + "nough"), so whitespace — not the span boundary — is
  * what separates words. That is the whole trick to reading this format.
  *
+ * Also reads `<translations>` and `<transliterations>` from the TTML `<head>`
+ * (matching `SGTTML.m` in `.example/tweak`), keyed by each `<p>`'s `itunes:key` /
+ * `lrc:key` / `key` and `<text for="L1">`, and remembers them so
+ * [LyricsTranslation] can use Apple Music's own human-curated pronunciation
+ * and translations.
+ *
  * Parsed with DOM rather than a pull parser so this stays plain JVM code and
  * can be unit tested off-device.
  */
 object TtmlLyrics {
+
+    data class HeadAnnotations(
+        val translationsByLang: Map<String, Map<String, String>>,
+        val transliterationsByKey: Map<String, String>,
+        val transliterationsByText: Map<String, String>,
+        val translationsByTextAndLang: Map<String, Map<String, String>>,
+    )
+
+    private const val MAX_ANNOTATION_CACHE = 48
+    private val annotationCache: MutableMap<String, HeadAnnotations> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, HeadAnnotations>(MAX_ANNOTATION_CACHE, 0.75f, true) {
+            override fun removeEldestEntry(eldest: Map.Entry<String, HeadAnnotations>) = size > MAX_ANNOTATION_CACHE
+        },
+    )
 
     /**
      * Roles that are not this line at all: translations and romanisations are
@@ -42,6 +64,12 @@ object TtmlLyrics {
      * dragged the sweep along and the tail of the line was skipped.
      */
     private const val BACKGROUND_ROLE = "x-bg"
+
+    private data class ParsedParagraph(
+        val line: LyricLine,
+        val agent: String?,
+        val key: String,
+    )
 
     fun parse(ttml: String): List<LyricLine> = runCatching {
         val factory = DocumentBuilderFactory.newInstance().apply {
@@ -68,18 +96,256 @@ object TtmlLyrics {
 
         // The line and the voice that sang it, kept together: which side of the
         // panel a line belongs on can only be worked out once they all are.
-        val sung = ArrayList<Pair<LyricLine, String?>>(paragraphs.length)
+        val sung = ArrayList<ParsedParagraph>(paragraphs.length)
+        val inlineTranslations = HashMap<String, String>()
+        val inlineTransliterations = HashMap<String, String>()
+
         for (i in 0 until paragraphs.length) {
             val paragraph = paragraphs.item(i) as? Element ?: continue
-            val line = lineFrom(paragraph) ?: continue
-            sung += line to paragraph.qualified("ttm:agent").takeIf { it.isNotEmpty() }
+            val line = lineFrom(paragraph, inlineTranslations, inlineTransliterations) ?: continue
+            val agent = paragraph.qualified("ttm:agent").takeIf { it.isNotEmpty() }
+            val key = paragraph.qualified("itunes:key")
+                .ifEmpty { paragraph.qualified("lrc:key") }
+                .ifEmpty { paragraph.getAttribute("key") }
+            sung += ParsedParagraph(line, agent, key)
         }
-        sung.sortBy { it.first.timeMs }
+        sung.sortBy { it.line.timeMs }
 
-        val sides = lineAlignments(sung.map { it.second }, agentTypes(document))
-        sung.mapIndexed { index, (line, _) -> line.copy(alignment = sides[index]) }
-            .withInstrumentalGaps()
+        val sides = lineAlignments(sung.map { it.agent }, agentTypes(document))
+        val aligned = sung.mapIndexed { index, item -> item.line.copy(alignment = sides[index]) }
+        val finalLines = aligned.withInstrumentalGaps()
+
+        collectHeadAnnotations(document, sung, finalLines, inlineTranslations, inlineTransliterations)
+        finalLines
     }.getOrDefault(emptyList())
+
+    /**
+     * Applies cached TTML `<head><transliterations>` (or inline `ttm:role="x-roman"`)
+     * to [lines] when available, matching `SGTTML.m`'s pronunciation extraction.
+     */
+    fun romanizeFromAnnotations(lines: List<LyricLine>): List<LyricLine>? {
+        val annotations = annotationCache[signatureOf(lines)] ?: return null
+        if (annotations.transliterationsByText.isEmpty()) return null
+        return applyTextMapToLines(lines, annotations.transliterationsByText)
+    }
+
+    /**
+     * Applies cached TTML `<head><translations>` for [targetLanguageTag] to [lines],
+     * matching `SGTTML.m`'s `bestLanguage` selection (`zh-Hans`/`zh-Hant` script matching
+     * or base language prefix matching).
+     */
+    fun translateFromAnnotations(lines: List<LyricLine>, targetLanguageTag: String): List<LyricLine>? {
+        val annotations = annotationCache[signatureOf(lines)] ?: return null
+        if (annotations.translationsByTextAndLang.isEmpty()) return null
+        val bestLang = bestLanguage(annotations.translationsByTextAndLang.keys, targetLanguageTag) ?: return null
+        val map = annotations.translationsByTextAndLang[bestLang] ?: return null
+        if (map.isEmpty()) return null
+        return applyTextMapToLines(lines, map)
+    }
+
+    private fun bestLanguage(available: Set<String>, preferred: String): String? {
+        if (available.isEmpty() || preferred.isBlank()) return null
+        val prefNorm = preferred.trim().replace('_', '-')
+        available.firstOrNull { it.equals(prefNorm, ignoreCase = true) }?.let { return it }
+
+        val prefLower = prefNorm.lowercase(Locale.ROOT)
+        // Chinese has two scripts and a speaker of one cannot read the other cleanly (`SGTTML.m` lines 259-269).
+        if (prefLower.startsWith("zh")) {
+            val traditional = prefLower.contains("hant") || prefLower.contains("tw") ||
+                prefLower.contains("hk") || prefLower.contains("mo")
+            val scriptTag = if (traditional) "hant" else "hans"
+            available.firstOrNull { it.lowercase(Locale.ROOT).contains(scriptTag) }?.let { return it }
+        }
+
+        val base = prefLower.substringBefore('-')
+        return available.firstOrNull { lang ->
+            val l = lang.lowercase(Locale.ROOT)
+            l == base || l.startsWith("$base-")
+        }
+    }
+
+    private fun applyTextMapToLines(lines: List<LyricLine>, mapping: Map<String, String>): List<LyricLine>? {
+        var matched = 0
+        val mapped = lines.map { line ->
+            if (line.isGap || (line.text.isBlank() && line.background == null)) return@map line
+            val leadTrans = mapping[normalizeText(line.text)]
+            val bg = line.background
+            val bgTrans = bg?.let { mapping[normalizeText(it.text)] }
+            if (leadTrans != null || bgTrans != null) matched++
+            val finalLead = leadTrans ?: line.text
+            line.copy(
+                text = finalLead,
+                words = if (line.words.isEmpty() || finalLead.isEmpty()) emptyList()
+                else listOf(LyricWord(line.words.first().startMs, line.words.last().endMs, finalLead)),
+                timingSource = line.takeIf { it.isWordSynced },
+                background = bg?.let { sourceBg ->
+                    val finalBg = bgTrans?.let { raw ->
+                        if (sourceBg.text.trim().startsWith("(") && !raw.startsWith("(")) "($raw)" else raw
+                    } ?: sourceBg.text
+                    sourceBg.copy(
+                        text = finalBg,
+                        words = if (sourceBg.words.isEmpty() || finalBg.isEmpty()) emptyList()
+                        else listOf(LyricWord(sourceBg.words.first().startMs, sourceBg.words.last().endMs, finalBg)),
+                        timingSource = sourceBg.takeIf { it.isWordSynced },
+                    )
+                },
+            )
+        }
+        return mapped.takeIf { matched > 0 }
+    }
+
+    private fun collectHeadAnnotations(
+        document: org.w3c.dom.Document,
+        sung: List<ParsedParagraph>,
+        finalLines: List<LyricLine>,
+        inlineTranslations: Map<String, String>,
+        inlineTransliterations: Map<String, String>,
+    ) {
+        val translationsByLang = LinkedHashMap<String, MutableMap<String, String>>()
+        val transliterationsByKey = LinkedHashMap<String, String>()
+
+        val translationNodes = document.getElementsByTagName("translation")
+        for (i in 0 until translationNodes.length) {
+            val transEl = translationNodes.item(i) as? Element ?: continue
+            val lang = transEl.qualified("xml:lang").ifEmpty { transEl.getAttribute("lang") }.ifEmpty { "und" }
+            val langMap = translationsByLang.getOrPut(lang) { LinkedHashMap() }
+            val texts = transEl.getElementsByTagName("text")
+            for (j in 0 until texts.length) {
+                val textEl = texts.item(j) as? Element ?: continue
+                val key = textEl.getAttribute("for").trim()
+                if (key.isEmpty()) continue
+                val (leadText, bgText) = extractTranslationAndBacking(textEl)
+                if (leadText.isNotEmpty()) langMap[key] = leadText
+                if (bgText.isNotEmpty()) langMap["$key:bg"] = bgText
+            }
+        }
+
+        val transliterationNodes = document.getElementsByTagName("transliteration")
+        for (i in 0 until transliterationNodes.length) {
+            val translitEl = transliterationNodes.item(i) as? Element ?: continue
+            val texts = translitEl.getElementsByTagName("text")
+            for (j in 0 until texts.length) {
+                val textEl = texts.item(j) as? Element ?: continue
+                val key = textEl.getAttribute("for").trim()
+                if (key.isEmpty()) continue
+                val (leadRom, bgRom) = extractTransliterationAndBacking(textEl)
+                if (leadRom.isNotEmpty()) transliterationsByKey.putIfAbsent(key, leadRom)
+                if (bgRom.isNotEmpty()) transliterationsByKey.putIfAbsent("$key:bg", bgRom)
+            }
+        }
+
+        val transliterationsByText = LinkedHashMap<String, String>()
+        transliterationsByText.putAll(inlineTransliterations)
+        for (item in sung) {
+            if (item.key.isEmpty()) continue
+            transliterationsByKey[item.key]?.let { rom ->
+                val norm = normalizeText(item.line.text)
+                if (norm.isNotEmpty() && normalizeText(rom) != norm) {
+                    transliterationsByText.putIfAbsent(norm, rom)
+                }
+            }
+            val bg = item.line.background
+            if (bg != null) {
+                transliterationsByKey["${item.key}:bg"]?.let { bgRom ->
+                    val normBg = normalizeText(bg.text)
+                    if (normBg.isNotEmpty() && normalizeText(bgRom) != normBg) {
+                        transliterationsByText.putIfAbsent(normBg, bgRom)
+                    }
+                }
+            }
+        }
+
+        val translationsByTextAndLang = LinkedHashMap<String, Map<String, String>>()
+        for ((lang, keyMap) in translationsByLang) {
+            val byText = LinkedHashMap<String, String>()
+            for (item in sung) {
+                if (item.key.isEmpty()) continue
+                keyMap[item.key]?.let { trans ->
+                    val norm = normalizeText(item.line.text)
+                    if (norm.isNotEmpty() && normalizeText(trans) != norm) {
+                        byText.putIfAbsent(norm, trans)
+                    }
+                }
+                val bg = item.line.background
+                if (bg != null) {
+                    keyMap["${item.key}:bg"]?.let { bgTrans ->
+                        val normBg = normalizeText(bg.text)
+                        if (normBg.isNotEmpty() && normalizeText(bgTrans) != normBg) {
+                            byText.putIfAbsent(normBg, bgTrans)
+                        }
+                    }
+                }
+            }
+            if (byText.isNotEmpty()) {
+                translationsByTextAndLang[lang] = byText
+            }
+        }
+        if (inlineTranslations.isNotEmpty() && "und" !in translationsByTextAndLang) {
+            translationsByTextAndLang["und"] = inlineTranslations
+        }
+
+        if (transliterationsByText.isEmpty() && translationsByTextAndLang.isEmpty()) return
+
+        val headAnnotations = HeadAnnotations(
+            translationsByLang = translationsByLang,
+            transliterationsByKey = transliterationsByKey,
+            transliterationsByText = transliterationsByText,
+            translationsByTextAndLang = translationsByTextAndLang,
+        )
+        annotationCache[signatureOf(finalLines)] = headAnnotations
+        annotationCache[signatureOf(finalLines.withBackgroundVocals())] = headAnnotations
+    }
+
+    private fun extractTranslationAndBacking(textEl: Element): Pair<String, String> {
+        val lead = StringBuilder()
+        val bg = StringBuilder()
+        val children = textEl.childNodes
+        for (i in 0 until children.length) {
+            val child = children.item(i)
+            if (child is Element && child.qualified("ttm:role") == BACKGROUND_ROLE) {
+                bg.append(child.textContent.orEmpty())
+            } else {
+                lead.append(child.textContent.orEmpty())
+            }
+        }
+        val leadClean = lead.toString().replace(Regex("\\s+"), " ").trim()
+        val bgClean = bg.toString().replace(Regex("\\s+"), " ").trim()
+            .removePrefix("(").removeSuffix(")").trim()
+        return leadClean to bgClean
+    }
+
+    private fun extractTransliterationAndBacking(textEl: Element): Pair<String, String> {
+        val leadPieces = mutableListOf<Piece>()
+        val bgPieces = mutableListOf<Piece>()
+        collect(textEl, leadPieces, bgPieces)
+        val leadWords = mergeIntoWords(leadPieces)
+        val bgWords = mergeIntoWords(bgPieces)
+
+        val leadText = if (leadWords.isNotEmpty()) {
+            leadWords.joinToString(" ") { it.text }
+        } else {
+            extractTranslationAndBacking(textEl).first
+        }
+        val bgText = if (bgWords.isNotEmpty()) {
+            bgWords.joinToString(" ") { it.text }.removePrefix("(").removeSuffix(")").trim()
+        } else {
+            extractTranslationAndBacking(textEl).second
+        }
+        return leadText.trim() to bgText.trim()
+    }
+
+    private fun signatureOf(lines: List<LyricLine>): String =
+        lines.filter { !it.isGap && it.text.isNotBlank() }
+            .take(8)
+            .joinToString("|") { "${it.timeMs}:${normalizeText(it.text)}" }
+
+    private fun normalizeText(text: String): String =
+        text.trim()
+            .removePrefix("(")
+            .removeSuffix(")")
+            .lowercase(Locale.ROOT)
+            .replace(Regex("""\s+"""), " ")
+            .trim()
 
     /** One optional parser feature, set if this parser has it. */
     private fun DocumentBuilderFactory.harden(feature: String, value: Boolean = true) {
@@ -140,10 +406,16 @@ object TtmlLyrics {
         return ""
     }
 
-    private fun lineFrom(paragraph: Element): LyricLine? {
+    private fun lineFrom(
+        paragraph: Element,
+        inlineTranslations: MutableMap<String, String>? = null,
+        inlineTransliterations: MutableMap<String, String>? = null,
+    ): LyricLine? {
         val pieces = mutableListOf<Piece>()
         val backingPieces = mutableListOf<Piece>()
-        collect(paragraph, pieces, backingPieces)
+        val inlineRom = StringBuilder()
+        val inlineTrans = StringBuilder()
+        collect(paragraph, pieces, backingPieces, inlineRom, inlineTrans)
         val words = mergeIntoWords(pieces)
         val backing = mergeIntoWords(backingPieces).takeIf { it.isNotEmpty() }?.let {
             LyricLine(
@@ -167,13 +439,26 @@ object TtmlLyrics {
             return LyricLine(timeMs = begin, text = text, sungUntilMs = end)
         }
 
+        val leadText = words.joinToString(" ") { it.text }
+        val normLead = normalizeText(leadText)
+        if (normLead.isNotEmpty()) {
+            val rom = inlineRom.toString().replace(Regex("\\s+"), " ").trim()
+            if (rom.isNotEmpty() && normalizeText(rom) != normLead) {
+                inlineTransliterations?.putIfAbsent(normLead, rom)
+            }
+            val trans = inlineTrans.toString().replace(Regex("\\s+"), " ").trim()
+            if (trans.isNotEmpty() && normalizeText(trans) != normLead) {
+                inlineTranslations?.putIfAbsent(normLead, trans)
+            }
+        }
+
         // Prefer the paragraph's own stamp: Apple sets it a hair before the
         // first syllable on lines that open with a soft consonant, and that
         // lead-in is when the line should appear.
         val begin = time(paragraph.getAttribute("begin")) ?: words.first().startMs
         return LyricLine(
             timeMs = minOf(begin, words.first().startMs),
-            text = words.joinToString(" ") { it.text },
+            text = leadText,
             words = words,
             background = backing,
         )
@@ -188,12 +473,34 @@ object TtmlLyrics {
      * Spans marked [BACKGROUND_ROLE] and everything under them go to
      * [backing] instead of [out], which is what keeps the two voices apart.
      */
-    private fun collect(node: Node, out: MutableList<Piece>, backing: MutableList<Piece>) {
+    private fun collect(
+        node: Node,
+        out: MutableList<Piece>,
+        backing: MutableList<Piece>,
+        inlineRom: StringBuilder? = null,
+        inlineTrans: StringBuilder? = null,
+    ) {
         val children = node.childNodes
         for (i in 0 until children.length) {
             when (val child = children.item(i)) {
                 is Element -> {
                     val role = child.qualified("ttm:role")
+                    if (role == "x-roman") {
+                        val t = child.textContent.orEmpty().trim()
+                        if (t.isNotEmpty() && inlineRom != null) {
+                            if (inlineRom.isNotEmpty()) inlineRom.append(' ')
+                            inlineRom.append(t)
+                        }
+                        continue
+                    }
+                    if (role == "x-translation") {
+                        val t = child.textContent.orEmpty().trim()
+                        if (t.isNotEmpty() && inlineTrans != null) {
+                            if (inlineTrans.isNotEmpty()) inlineTrans.append(' ')
+                            inlineTrans.append(t)
+                        }
+                        continue
+                    }
                     if (role in SKIPPED_ROLES) continue
                     // Inside a backing span every leaf is backing, so the sink
                     // switches for the whole of that subtree — whether the
@@ -204,7 +511,7 @@ object TtmlLyrics {
                     if (begin != null && end != null && !hasTimedChild(child)) {
                         sink += Piece.Timed(child.textContent.orEmpty(), begin, end)
                     } else {
-                        collect(child, sink, backing)
+                        collect(child, sink, backing, inlineRom, inlineTrans)
                     }
                 }
                 else -> if (child.nodeType == Node.TEXT_NODE) {

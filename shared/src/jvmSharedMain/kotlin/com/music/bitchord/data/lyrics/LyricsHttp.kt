@@ -21,9 +21,10 @@ internal const val LYRICS_AGENT = "BitChord (https://github.com/bitchord)"
 val lyricsJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
 private val client by lazy {
-    // Derived from the shared client, so the connection pool and DNS stay
-    // common — only the deadline differs.
-    Http.client.newBuilder()
+    // Always bypasses the app-local WireGuard / HTTP / SOCKS5 proxy via [Http.directClient]
+    // so lyrics providers are never throttled, blocked, or delayed by proxy tunnels.
+    Http.directClient.newBuilder()
+        .proxy(java.net.Proxy.NO_PROXY)
         .callTimeout(LYRICS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .connectTimeout(3, TimeUnit.SECONDS)
         .build()

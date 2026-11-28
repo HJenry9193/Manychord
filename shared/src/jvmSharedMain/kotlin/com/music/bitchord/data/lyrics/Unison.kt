@@ -35,21 +35,23 @@ object Unison {
         durationMs: Long,
         album: String? = null,
     ): List<LyricLine>? = withContext(Dispatchers.IO) {
-        val url = BASE.toHttpUrl().newBuilder()
-            .addQueryParameter("song", title)
-            .addQueryParameter("artist", artist)
-            .apply {
-                if (!album.isNullOrBlank()) addQueryParameter("album", album)
-                val seconds = durationMs / 1000
-                if (seconds > 0) addQueryParameter("duration", seconds.toString())
-            }
-            .build()
+        searchQueriesFor(title, artist).firstNotNullOfOrNull { (qTitle, qArtist) ->
+            val url = BASE.toHttpUrl().newBuilder()
+                .addQueryParameter("song", qTitle)
+                .addQueryParameter("artist", qArtist)
+                .apply {
+                    if (!album.isNullOrBlank()) addQueryParameter("album", album)
+                    val seconds = durationMs / 1000
+                    if (seconds > 0) addQueryParameter("duration", seconds.toString())
+                }
+                .build()
 
-        val body = lyricsGet(url.toString()) ?: return@withContext null
-        val response = runCatching { lyricsJson.decodeFromString<Response>(body) }.getOrNull()
-            ?: return@withContext null
-        if (response.success != true) return@withContext null
-        linesOf(response.data ?: return@withContext null)
+            val body = lyricsGet(url.toString()) ?: return@firstNotNullOfOrNull null
+            val response = runCatching { lyricsJson.decodeFromString<Response>(body) }.getOrNull()
+                ?: return@firstNotNullOfOrNull null
+            if (response.success != true) return@firstNotNullOfOrNull null
+            linesOf(response.data ?: return@firstNotNullOfOrNull null)
+        }
     }
 
     /** The three shapes, told apart by what the entry says it is. */

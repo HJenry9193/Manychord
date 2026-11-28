@@ -596,7 +596,11 @@ internal fun LandscapeLyricsPane(
         ) {
             // Fixed slots either side whether or not the toggles are drawn, so
             // the status line stays centred as lyrics arrive.
-            Box(Modifier.size(34.dp)) { if (hasLyrics) romanizationToggle() }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(34.dp)) { if (hasLyrics) romanizationToggle() }
+                Spacer(Modifier.width(6.dp))
+                Box(Modifier.size(34.dp)) { KaraokeToggleButton() }
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)

@@ -66,6 +66,15 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
     @kotlin.OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate() {
         super.onCreate()
+        // The one-shot :proxy_relaunch process must not initialize native
+        // WireGuard or run any player, WorkManager, source or account setup.
+        // Its only job is to terminate the old main process and launch a new
+        // one with the newly imported profile and persisted proxy mode.
+        if (com.music.bitchord.proxy.AppProxyRelaunchActivity.isRelaunchProcess(this)) return
+        // Configure before InnerTube, media playback, downloads and artwork create clients.
+        val selectedRoute = com.music.bitchord.proxy.AppProxyStore.read(this)
+        val tunnel = com.music.bitchord.proxy.AppWireGuard.startAtProcessLaunch(this, selectedRoute)
+        com.music.bitchord.data.Http.configureAtStartup(tunnel.route, tunnel.proxyAuthorization)
         // The player is drawn by the shared UI module; this is what it reads
         // underneath — settings, the Canvas decoder, outputs, the party.
         AndroidStreamHooks.installEarly()
@@ -214,7 +223,6 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         initLastfm()
         // The public "apps open right now" count; see Presence.
         com.music.bitchord.data.presence.AndroidPresence.install(this)
-        com.music.bitchord.vpn.WireGuardVpnManager.install(this)
         backgroundInit.join()
     }
 
@@ -227,7 +235,8 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
      * identifying agent. Anything else falls through to Coil's own fetchers.
      */
     private val coilHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        // Coil has an independent OkHttp transport; use the same proxy route.
+        com.music.bitchord.data.Http.client.newBuilder()
             .addInterceptor { chain ->
                 chain.proceed(
                     chain.request().newBuilder()

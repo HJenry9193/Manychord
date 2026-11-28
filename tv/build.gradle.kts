@@ -111,6 +111,8 @@ android {
         // the updater installs the TV app here, never the phone app. See
         // AppUpdateChecker.apkAssetUrl.
         buildConfigField("String", "UPDATE_APK_PREFIX", "\"BitChordTV-\"")
+        buildConfigField("String", "UPDATE_REPOSITORY", "\"kushagrasinghx/BitChord\"")
+        buildConfigField("String", "UPDATE_TAG_PREFIX", "\"v\"")
     }
 
     splits {
@@ -325,6 +327,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.webkit:webkit:1.18.0")
     implementation("androidx.navigation:navigation-compose:2.8.5")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
@@ -448,9 +451,6 @@ dependencies {
 
     // ---- SMB file shares: pure-Java SMB2/3 client (listing + streaming) ----
     implementation("com.hierynomus:smbj:0.15.0")
-
-    // ---- WireGuard VPN tunnel ----
-    implementation("com.wireguard.android:tunnel:1.0.20260102")
 
     // ---- Automix: on-device beat/downbeat model (Beat This!, MIT-licensed) ----
     // onnxruntime-android 1.28.0 with libonnxruntime.so rebuilt from the same

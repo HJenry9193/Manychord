@@ -84,24 +84,26 @@ object LyricsPlus {
         album: String?,
         isrc: String?,
     ): List<LyricLine>? = withContext(Dispatchers.IO) {
-        val url = "$host/v2/lyrics/get".toHttpUrl().newBuilder()
-            .addQueryParameter("title", title)
-            .addQueryParameter("artist", artist)
-            .apply {
-                val seconds = durationMs / 1000
-                if (seconds > 0) addQueryParameter("duration", seconds.toString())
-                if (!album.isNullOrBlank()) addQueryParameter("album", album)
-                // Sent alongside the name rather than instead of it: unlike
-                // [BiniLyrics] this backend aggregates several catalogues, and
-                // the ones with no ISRC index still need something to match on.
-                if (!isrc.isNullOrBlank()) addQueryParameter("isrc", isrc)
-            }
-            .build()
+        searchQueriesFor(title, artist).firstNotNullOfOrNull { (qTitle, qArtist) ->
+            val url = "$host/v2/lyrics/get".toHttpUrl().newBuilder()
+                .addQueryParameter("title", qTitle)
+                .addQueryParameter("artist", qArtist)
+                .apply {
+                    val seconds = durationMs / 1000
+                    if (seconds > 0) addQueryParameter("duration", seconds.toString())
+                    if (!album.isNullOrBlank()) addQueryParameter("album", album)
+                    // Sent alongside the name rather than instead of it: unlike
+                    // [BiniLyrics] this backend aggregates several catalogues, and
+                    // the ones with no ISRC index still need something to match on.
+                    if (!isrc.isNullOrBlank()) addQueryParameter("isrc", isrc)
+                }
+                .build()
 
-        val body = lyricsGet(url.toString()) ?: return@withContext null
-        val response = runCatching { lyricsJson.decodeFromString<Response>(body) }.getOrNull()
-            ?: return@withContext null
-        parse(response).takeIf { it.isNotEmpty() }
+            val body = lyricsGet(url.toString()) ?: return@firstNotNullOfOrNull null
+            val response = runCatching { lyricsJson.decodeFromString<Response>(body) }.getOrNull()
+                ?: return@firstNotNullOfOrNull null
+            parse(response).takeIf { it.isNotEmpty() }
+        }
     }
 
     fun parse(response: Response): List<LyricLine> {

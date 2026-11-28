@@ -29,13 +29,21 @@ object KuGou {
         durationMs: Long,
         album: String? = null,
     ): List<LyricLine>? = withContext(Dispatchers.IO) {
-        val keyword = keyword(title, artist, album)
         val seconds = (durationMs / 1000).toInt()
+        val keywords = searchQueriesFor(title, artist)
+            .map { (qTitle, qArtist) -> keyword(qTitle, qArtist, album) }
+            .distinctBy { it.query }
 
-        val candidate = searchSongs(keyword, seconds)?.firstNotNullOfOrNull { hash ->
-            searchLyrics(hash = hash)?.firstOrNull()
-        } ?: searchLyrics(keyword = keyword, seconds = seconds)?.firstOrNull()
-            ?: return@withContext null
+        val candidate = keywords.firstNotNullOfOrNull { kw ->
+            searchSongs(kw, title, artist, seconds)?.firstNotNullOfOrNull { hash ->
+                searchLyrics(hash = hash)?.firstOrNull { cand ->
+                    matchesCandidate(cand.song, cand.singer, title, artist)
+                }
+            } ?: searchLyrics(keyword = kw, seconds = seconds)?.firstOrNull { cand ->
+                matchesCandidate(cand.song, cand.singer, title, artist) &&
+                    (seconds <= 0 || cand.duration <= 0 || abs(cand.duration / 1000 - seconds) <= DURATION_TOLERANCE_SECONDS)
+            }
+        } ?: return@withContext null
 
         val lrc = download(candidate.id, candidate.accesskey) ?: return@withContext null
         LrcLib.parseLrc(lrc).takeIf { it.isNotEmpty() }
@@ -43,11 +51,16 @@ object KuGou {
 
     /**
      * Song hashes worth trying, restricted to cuts within
-     * [DURATION_TOLERANCE_SECONDS] of the track being played — otherwise the
-     * first result for a common title is as likely to be a cover or a remix
-     * as the right recording — and ordered closest match first.
+     * [DURATION_TOLERANCE_SECONDS] of the track being played AND matching the
+     * requested title and artist — otherwise the first result for a common
+     * title (e.g. "회전목마") is a completely different song by another artist.
      */
-    private fun searchSongs(keyword: Keyword, seconds: Int): List<String>? {
+    private fun searchSongs(
+        keyword: Keyword,
+        matchTitle: String,
+        matchArtist: String,
+        seconds: Int,
+    ): List<String>? {
         val url = "https://mobileservice.kugou.com/api/v3/search/song".toHttpUrl().newBuilder()
             .addQueryParameter("version", "9108")
             .addQueryParameter("plat", "0")
@@ -58,9 +71,27 @@ object KuGou {
         val body = lyricsGet(url.toString()) ?: return null
         val response = runCatching { lyricsJson.decodeFromString<SearchSongResponse>(body) }.getOrNull()
         return response?.data?.info.orEmpty()
-            .filter { seconds <= 0 || abs(it.duration - seconds) <= DURATION_TOLERANCE_SECONDS }
+            .filter { info ->
+                (seconds <= 0 || abs(info.duration - seconds) <= DURATION_TOLERANCE_SECONDS) &&
+                    matchesCandidate(info.songname, info.singername, matchTitle, matchArtist)
+            }
             .sortedBy { abs(it.duration - seconds) }
             .map { it.hash }
+    }
+
+    private fun matchesCandidate(
+        candidateTitle: String?,
+        candidateArtist: String?,
+        wantedTitle: String,
+        wantedArtist: String,
+    ): Boolean {
+        if (candidateTitle.isNullOrBlank()) return false
+        return LrcRed.matchesTitleAndArtist(
+            candidateTitle = candidateTitle,
+            candidateArtist = candidateArtist.orEmpty(),
+            wantedTitle = wantedTitle,
+            wantedArtist = wantedArtist,
+        )
     }
 
     private fun searchLyrics(hash: String? = null, keyword: Keyword? = null, seconds: Int = -1): List<Candidate>? {
@@ -167,14 +198,25 @@ object KuGou {
         data class Data(val info: List<Info> = emptyList())
 
         @Serializable
-        data class Info(val hash: String, val duration: Int = -1)
+        data class Info(
+            val hash: String,
+            val duration: Int = -1,
+            val songname: String? = null,
+            val singername: String? = null,
+        )
     }
 
     @Serializable
     private data class SearchLyricsResponse(val candidates: List<Candidate> = emptyList())
 
     @Serializable
-    private data class Candidate(val id: String, val accesskey: String)
+    private data class Candidate(
+        val id: String,
+        val accesskey: String,
+        val song: String? = null,
+        val singer: String? = null,
+        val duration: Int = -1,
+    )
 
     @Serializable
     private data class DownloadResponse(val content: String = "")

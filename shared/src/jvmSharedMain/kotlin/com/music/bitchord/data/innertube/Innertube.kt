@@ -651,6 +651,148 @@ object Innertube {
     }
 
     /**
+     * Official English (`hl="en"`, `gl="US"`) track title and artist name as
+     * registered in YouTube Music's own catalogue for [videoId] — NOT machine
+     * translation. Used by [com.music.bitchord.data.lyrics.LyricsRepository]
+     * so songs whose UI title is localized (e.g. Korean `"회전목마"` by `"소코도모"`
+     * or `"아이돌"` by `"요아소비"`) are also searched under their official English
+     * YouTube Music metadata (`"MERRY-GO-ROUND"` by `"sokodomo"`, `"Idol"` by `"YOASOBI"`).
+     */
+    data class TrackMetadata(
+        val title: String,
+        val artist: String,
+    )
+
+    private val englishMetadataCache: MutableMap<String, TrackMetadata> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, TrackMetadata>(128, 0.75f, true) {
+            override fun removeEldestEntry(eldest: Map.Entry<String, TrackMetadata>) = size > 128
+        },
+    )
+
+    private val directMetadataClient by lazy {
+        HttpClient(OkHttp) {
+            engine { preconfigured = com.music.bitchord.data.Http.directClient }
+            install(ContentNegotiation) { json(json) }
+            install(HttpTimeout) {
+                requestTimeoutMillis = 2_500
+                connectTimeoutMillis = 2_000
+                socketTimeoutMillis = 2_500
+            }
+            expectSuccess = true
+        }
+    }
+
+    suspend fun englishTrackMetadata(videoId: String): TrackMetadata? {
+        val trimmed = videoId.trim()
+        if (!YOUTUBE_VIDEO_ID_REGEX.matches(trimmed)) return null
+        englishMetadataCache[trimmed]?.let { return it }
+
+        val response = runCatching {
+            directMetadataClient.post("$MUSIC_BASE/next") {
+                contentType(ContentType.Application.Json)
+                parameter("prettyPrint", "false")
+                parameter("hl", "en")
+                parameter("gl", "US")
+                header("X-Origin", MUSIC_ORIGIN)
+                header("Origin", MUSIC_ORIGIN)
+                header("Referer", "$MUSIC_ORIGIN/")
+                header("X-YouTube-Client-Name", WEB_REMIX_CLIENT_ID)
+                header("X-YouTube-Client-Version", webRemixVersion)
+                header("Accept-Language", "en-US,en;q=0.9")
+                header("User-Agent", WEB_USER_AGENT)
+                setBody(
+                    buildJsonObject {
+                        putJsonObject("context") {
+                            putJsonObject("client") {
+                                put("clientName", "WEB_REMIX")
+                                put("clientVersion", webRemixVersion)
+                                put("hl", "en")
+                                put("gl", "US")
+                            }
+                            putJsonObject("user") {
+                                put("lockedSafetyMode", false)
+                            }
+                            putJsonObject("request") { put("useSsl", true) }
+                        }
+                        put("videoId", trimmed)
+                        put("isAudioOnly", true)
+                    },
+                )
+            }.body<JsonObject>()
+        }.getOrNull() ?: return null
+
+        val parsed = extractTrackMetadataFromNext(response, trimmed) ?: return null
+        englishMetadataCache[trimmed] = parsed
+        return parsed
+    }
+
+    private val YOUTUBE_VIDEO_ID_REGEX = Regex("""[A-Za-z0-9_-]{11}""")
+
+    internal fun extractTrackMetadataFromNext(root: JsonObject, videoId: String): TrackMetadata? {
+        // 1. Look for the active playlistPanelVideoRenderer matching videoId (or the first one in the panel).
+        val renderers = findObjectsNamed(root, "playlistPanelVideoRenderer").toList()
+        val panelItem = renderers.firstOrNull {
+            (it["videoId"] as? JsonPrimitive)?.contentOrNull == videoId
+        } ?: renderers.firstOrNull()
+
+        if (panelItem != null) {
+            val title = runsText(panelItem["title"])?.trim().orEmpty()
+            val bylineRuns = ((panelItem["longBylineText"] as? JsonObject)?.get("runs") as? JsonArray)
+                ?: ((panelItem["shortBylineText"] as? JsonObject)?.get("runs") as? JsonArray)
+            val artist = extractArtistsFromBylineRuns(bylineRuns).ifBlank {
+                runsText(panelItem["shortBylineText"])?.substringBefore(" • ")?.trim().orEmpty()
+            }
+            if (title.isNotBlank()) {
+                return TrackMetadata(title = title, artist = artist)
+            }
+        }
+
+        // 2. Fallback to playerOverlay / videoDetails if present in the response.
+        val videoDetails = findObjectsNamed(root, "videoDetails").firstOrNull()
+        if (videoDetails != null) {
+            val title = (videoDetails["title"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val author = (videoDetails["author"] as? JsonPrimitive)?.contentOrNull
+                ?.removeSuffix(" - Topic")?.trim().orEmpty()
+            if (title.isNotBlank()) {
+                return TrackMetadata(title = title, artist = author)
+            }
+        }
+        return null
+    }
+
+    private fun extractArtistsFromBylineRuns(runs: JsonArray?): String {
+        if (runs == null) return ""
+        val artistParts = mutableListOf<String>()
+        for (element in runs) {
+            val run = element as? JsonObject ?: continue
+            val text = (run["text"] as? JsonPrimitive)?.contentOrNull ?: continue
+            if (text.contains("•") || text.trim() == "·") break
+            artistParts += text
+        }
+        return artistParts.joinToString("").trim()
+    }
+
+    private fun runsText(element: JsonElement?): String? {
+        val obj = element as? JsonObject ?: return (element as? JsonPrimitive)?.contentOrNull
+        (obj["simpleText"] as? JsonPrimitive)?.contentOrNull?.let { return it }
+        val runs = obj["runs"] as? JsonArray ?: return null
+        return runs.mapNotNull { ((it as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull }
+            .joinToString("")
+            .takeIf { it.isNotEmpty() }
+    }
+
+    private fun findObjectsNamed(element: JsonElement, name: String): Sequence<JsonObject> = sequence {
+        when (element) {
+            is JsonObject -> for ((k, v) in element) {
+                if (k == name && v is JsonObject) yield(v)
+                yieldAll(findObjectsNamed(v, name))
+            }
+            is JsonArray -> for (v in element) yieldAll(findObjectsNamed(v, name))
+            else -> Unit
+        }
+    }
+
+    /**
      * youtube.com's own `next` answer for [videoId], asked as the plain WEB
      * client rather than YouTube Music.
      *

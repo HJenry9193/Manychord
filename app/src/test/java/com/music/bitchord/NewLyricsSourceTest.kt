@@ -1,10 +1,15 @@
 package com.music.bitchord
 
 import com.music.bitchord.data.lyrics.BiniLyrics
+import com.music.bitchord.data.lyrics.LrcRed
+import com.music.bitchord.data.lyrics.SpicyLyrics
 import com.music.bitchord.data.lyrics.Unison
+import com.music.bitchord.data.lyrics.artistCandidatesForLyricsSearch
 import com.music.bitchord.data.lyrics.artistForLyricsSearch
 import com.music.bitchord.data.lyrics.forLyricsSearch
 import com.music.bitchord.data.lyrics.lyricsJson
+import com.music.bitchord.data.lyrics.searchQueriesFor
+import com.music.bitchord.data.lyrics.titleCandidatesForLyricsSearch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -201,5 +206,94 @@ class NewLyricsSourceTest {
     fun `drops the topic suffix from an auto-generated channel`() {
         assertEquals("Tame Impala", "Tame Impala - Topic".artistForLyricsSearch())
         assertEquals("Tame Impala", "Tame Impala".artistForLyricsSearch())
+    }
+
+    @Test
+    fun `splits bilingual parenthetical title into primary and alias candidates`() {
+        assertEquals(
+            listOf("옥탑방", "Rooftop", "옥탑방 (Rooftop)"),
+            "옥탑방 (Rooftop)".titleCandidatesForLyricsSearch(),
+        )
+        assertEquals(
+            listOf("옥탑방", "Rooftop", "옥탑방 / Rooftop"),
+            "옥탑방 / Rooftop".titleCandidatesForLyricsSearch(),
+        )
+        assertEquals(
+            listOf("옥탑방", "Rooftop", "옥탑방 - Rooftop"),
+            "옥탑방 - Rooftop".titleCandidatesForLyricsSearch(),
+        )
+        assertEquals(
+            listOf("夜に駆ける", "Into The Night", "夜に駆ける ~Into The Night~"),
+            "夜に駆ける ~Into The Night~".titleCandidatesForLyricsSearch(),
+        )
+        assertEquals(
+            listOf("엔플라잉", "N.Flying", "엔플라잉 (N.Flying)"),
+            "엔플라잉 (N.Flying) - Topic".artistCandidatesForLyricsSearch(),
+        )
+        val queries = searchQueriesFor("옥탑방 (Rooftop)", "엔플라잉 (N.Flying)")
+        assertTrue(queries.contains("옥탑방" to "엔플라잉"))
+        assertTrue(queries.contains("Rooftop" to "엔플라잉"))
+        assertTrue(queries.contains("Rooftop" to "N.Flying"))
+    }
+
+    @Test
+    fun `matches bilingual candidate hits in LrcRed and BiniLyrics`() {
+        val hit = LrcRed.Hit(
+            isrc = "KRA381900090",
+            title = "Rooftop",
+            artist = "N.Flying",
+            duration = 210.0,
+        )
+        assertEquals(
+            "KRA381900090",
+            LrcRed.best(listOf(hit), "옥탑방 (Rooftop)", "엔플라잉 (N.Flying)", 210_000L)?.isrc,
+        )
+    }
+
+    @Test
+    fun `parses SpicyLyrics word-synced syllable payload into LyricLine with words and backing`() {
+        val payload = """
+            {
+              "Status": 200,
+              "Body": {
+                "Content": [
+                  {
+                    "Type": "Syllable",
+                    "Lead": {
+                      "StartTime": 10.0,
+                      "EndTime": 12.5,
+                      "TranslatedText": "On the rooftop",
+                      "Syllables": [
+                        {"Text": "옥", "TransliteratedText": "ok", "StartTime": 10.0, "EndTime": 10.4, "IsPartOfWord": true},
+                        {"Text": "탑방", "TransliteratedText": "tapbang", "StartTime": 10.4, "EndTime": 11.2, "IsPartOfWord": false},
+                        {"Text": "에서", "TransliteratedText": "eseo", "StartTime": 11.3, "EndTime": 12.5, "IsPartOfWord": false}
+                      ]
+                    },
+                    "Background": [
+                      {
+                        "StartTime": 12.0,
+                        "EndTime": 13.0,
+                        "Syllables": [
+                          {"Text": "Rooftop", "StartTime": 12.0, "EndTime": 13.0, "IsPartOfWord": false}
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val lines = SpicyLyrics.parseLyricsResponse(payload)!!
+        val sung = lines.single { !it.isGap }
+        assertEquals("옥탑방 에서", sung.text)
+        assertTrue(sung.isWordSynced)
+        assertEquals(2, sung.words.size)
+        assertEquals("Rooftop", sung.background?.text)
+
+        val translated = SpicyLyrics.translateFromAnnotations(lines)!!
+        assertEquals("On the rooftop", translated.single { !it.isGap }.text)
+
+        val romanized = SpicyLyrics.romanizeFromAnnotations(lines)!!
+        assertEquals("oktapbang eseo", romanized.single { !it.isGap }.text)
     }
 }

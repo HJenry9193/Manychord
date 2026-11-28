@@ -111,6 +111,21 @@
                 android:value="true" />
         </service>
 
+        <activity
+            android:name=".proxy.AppProxySettingsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.BitChord" />
+
+        <!-- A full process restart, not Activity.recreate(): the native
+             WireGuard/OkHttp/WebView route was frozen during Application.onCreate. -->
+        <activity
+            android:name=".proxy.AppProxyRelaunchActivity"
+            android:exported="false"
+            android:process=":proxy_relaunch"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.BitChord" />
+
         <!-- Android Auto support -->
         <meta-data
             android:name="com.google.android.gms.car.application"
@@ -657,15 +672,6 @@
             android:name=".download.DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
-
-        <service
-            android:name="com.wireguard.android.backend.GoBackend$VpnService"
-            android:exported="false"
-            android:permission="android.permission.BIND_VPN_SERVICE">
-            <intent-filter>
-                <action android:name="android.net.VpnService" />
-            </intent-filter>
-        </service>
 
         <!-- The tap on a "new songs in this playlist" notification. See PlaylistSync. -->
         <receiver

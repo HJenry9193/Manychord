@@ -32,13 +32,15 @@ object LrcLib {
     /** Synced lyrics for a track, or null when nothing usable is published. */
     suspend fun lyrics(title: String, artist: String, durationMs: Long): List<LyricLine>? =
         withContext(Dispatchers.IO) {
-            val cleanTitle = title.clean()
-            val cleanArtist = artist.clean()
             val seconds = (durationMs / 1000).toInt()
+            val queries = searchQueriesFor(title, artist)
 
-            val exact = runCatching { exactMatch(cleanTitle, cleanArtist, seconds) }.getOrNull()
-            val synced = exact ?: runCatching { bestSearchHit(cleanTitle, cleanArtist, seconds) }
-                .getOrNull()
+            val exact = queries.firstNotNullOfOrNull { (qTitle, qArtist) ->
+                runCatching { exactMatch(qTitle, qArtist, seconds) }.getOrNull()
+            }
+            val synced = exact ?: queries.firstNotNullOfOrNull { (qTitle, qArtist) ->
+                runCatching { bestSearchHit(qTitle, qArtist, title, artist, seconds) }.getOrNull()
+            }
             synced?.let(::parseLrc)?.takeIf { it.isNotEmpty() }
         }
 
@@ -54,18 +56,35 @@ object LrcLib {
     }
 
     /**
-     * Fuzzy fallback. Prefers whichever hit is closest in length to what we're
-     * actually playing — same song, different edit, would drift otherwise.
+     * Fuzzy fallback. Prefers whichever hit matches one of the split title/artist
+     * candidates and is closest in length to what we're actually playing — same
+     * song, different edit, would drift otherwise.
      */
-    private fun bestSearchHit(title: String, artist: String, seconds: Int): String? {
+    private fun bestSearchHit(
+        queryTitle: String,
+        queryArtist: String,
+        matchTitle: String,
+        matchArtist: String,
+        seconds: Int,
+    ): String? {
         val url = "$BASE/search".toHttpUrl().newBuilder()
-            .addQueryParameter("track_name", title)
-            .addQueryParameter("artist_name", artist)
+            .addQueryParameter("track_name", queryTitle)
+            .addQueryParameter("artist_name", queryArtist)
             .build()
         val body = get(url.toString()) ?: return null
         val hits = json.parseToJsonElement(body) as? JsonArray ?: return null
-        return hits.mapNotNull { it as? JsonObject }
+        val candidates = hits.mapNotNull { it as? JsonObject }
             .filter { it["syncedLyrics"]?.jsonPrimitive?.contentOrNull?.isNotBlank() == true }
+        val matching = candidates.filter { hit ->
+            val hitTitle = hit["trackName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val hitArtist = hit["artistName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            LrcRed.matchesTitleAndArtist(hitTitle, hitArtist, matchTitle, matchArtist)
+        }
+        return matching
+            .filter {
+                val d = it["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+                seconds <= 0 || d <= 0.0 || abs(d - seconds) <= 6.0
+            }
             .minByOrNull {
                 val d = it["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0
                 abs(d - seconds)
@@ -75,7 +94,7 @@ object LrcLib {
 
     private fun get(url: String): String? {
         val request = Request.Builder().url(url).header("User-Agent", AGENT).build()
-        Http.client.newCall(request).execute().use { response ->
+        Http.directClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
             return response.body?.string()
         }

@@ -42,7 +42,6 @@
 # its authenticators and event bus handlers reflectively.
 -keep class ai.onnxruntime.** { *; }
 -keep class com.hierynomus.** { *; }
--keep class com.wireguard.** { *; }
 -keep class net.engio.mbassy.** { *; }
 # BouncyCastle needs no keep rule: SMBJ (BCSecurityProvider), libadb (pairing's
 # HKDF/AES-GCM) and WatchInstaller (the X.509 builder) all call it directly, so
@@ -95,3 +94,8 @@
 -dontwarn org.conscrypt.**
 -dontwarn com.android.org.conscrypt.**
 -dontwarn io.github.muntashirakon.adb.**
+
+# The native Go JNI implementation binds to this exact Java class.
+# Obfuscating or renaming the JNI methods breaks app-local WireGuard at runtime.
+-keep class app.morphe.extension.shared.wireguard.NativeTunnel { *; }
+-keep class app.morphe.extension.shared.wireguard.NativeTunnel$InvalidProfileException { *; }

@@ -1,5 +1,6 @@
 package com.music.bitchord.data.lyrics
 
+import com.music.bitchord.data.innertube.Innertube
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -74,6 +75,8 @@ object LyricsRepository {
 
     fun trackFor(videoId: String): TrackMeta? = tracks[videoId]
 
+    fun isrcFor(videoId: String): String? = isrcs[videoId]
+
     fun rememberTrack(videoId: String, title: String, artist: String, durationMs: Long) {
         if (videoId.isBlank() || (title.isBlank() && artist.isBlank())) return
         tracks[videoId] = TrackMeta(title, artist, durationMs)
@@ -117,44 +120,86 @@ object LyricsRepository {
         val sequence = (order + LyricsSource.offered)
             .distinct()
             .filter { it in sources && !it.hidden }
+        if (sequence.isEmpty()) return@coroutineScope null
 
         // Every source but [SimpMusicLyrics] is asked for a name, and
         // YouTube's is not the name anyone catalogued. Cleaned once, here,
         // rather than by whichever source thought to do it for itself.
-        val searchTitle = title.forLyricsSearch()
-        val searchArtist = artist.artistForLyricsSearch()
-        rememberTrack(videoId, searchTitle.ifBlank { title }, searchArtist.ifBlank { artist }, durationMs)
+        // Also load YouTube Music's official English track title & artist (hl="en", gl="US")
+        // for the playing videoId when available, and combine both Korean/original and
+        // official English titles/artists so every lyrics provider searches both!
+        val englishMeta = if (videoId.isNotBlank()) {
+            withTimeoutOrNull(1_800L) {
+                runCatching { Innertube.englishTrackMetadata(videoId) }.getOrNull()
+            }
+        } else {
+            null
+        }
+        val combinedTitle = combineBilingualMetadata(title, englishMeta?.title)
+        val combinedArtist = combineBilingualMetadata(artist, englishMeta?.artist)
+        val searchTitle = combinedTitle.forLyricsSearch()
+        val searchArtist = combinedArtist.artistForLyricsSearch()
+        // Keep full combined title/artist in TrackMeta so titleCandidatesForLyricsSearch() can still
+        // inspect both Korean and official English titles + parenthetical aliases when
+        // Musixmatch translation is requested later by videoId alone.
+        rememberTrack(videoId, combinedTitle.ifBlank { searchTitle }, combinedArtist.ifBlank { searchArtist }, durationMs)
+
+        val cacheKey = cacheKeyFor(videoId, searchTitle, searchArtist, sequence, prioritizeSyllableSync)
+        val cachedEntry = resultsCache[cacheKey]
+        if (cachedEntry != null && onSourceStarted == null && onSourceResult == null) {
+            return@coroutineScope cachedEntry.winner
+        }
+        if (cachedEntry != null && cachedEntry.bySource.isNotEmpty()) {
+            cachedEntry.bySource.forEach { (src, res) ->
+                onSourceStarted?.invoke(src)
+                onSourceResult?.invoke(src, res)
+            }
+            return@coroutineScope cachedEntry.winner
+        }
 
         // Settled before anyone is asked for words, so every source that can
         // name the recording does. What the caller knows beats what we worked
         // out last time, and both beat asking again.
         val known = isrc?.takeIf { it.isNotBlank() } ?: isrcs[videoId]
         val hit = if (known == null) {
-            identify(videoId, searchTitle, searchArtist, durationMs, album, sequence)
+            identify(videoId, combinedTitle, combinedArtist, durationMs, album, sequence)
         } else {
             null
         }
         val recording = known ?: hit?.isrc?.takeIf { it.isNotBlank() }
         val documents = SharedDocuments(this)
+        val resolvedBySource = ConcurrentHashMap<LyricsSource, Result>()
 
-        // Genius is a plain text web scraper. To preserve bandwidth and avoid rate-limiting,
-        // it starts lazily and is only contacted if all higher-priority synced sources miss.
+        // Pre-warm Musixmatch token & commontrack_id in parallel with the lyrics provider race
+        // so that translation starts with 0 extra track-matching round trips once lyrics arrive!
+        val mxmPrewarmJob = async(Dispatchers.IO) {
+            runCatching { Musixmatch.prewarmCommontrack(combinedTitle, combinedArtist, durationMs, recording) }
+        }
+
+        // Every source is started at once so that a miss on one costs no wall-clock
+        // time before the next is asked; Genius stays LAZY so it is not scraped
+        // unless every timed provider came back empty.
         val racing: List<Pair<LyricsSource, Deferred<Result?>>> = sequence.map { source ->
-            val startMode = if (source == LyricsSource.GENIUS) kotlinx.coroutines.CoroutineStart.LAZY else kotlinx.coroutines.CoroutineStart.DEFAULT
+            val startMode = if (source == LyricsSource.GENIUS) {
+                kotlinx.coroutines.CoroutineStart.LAZY
+            } else {
+                kotlinx.coroutines.CoroutineStart.DEFAULT
+            }
             source to async(Dispatchers.IO, start = startMode) {
                 onSourceStarted?.invoke(source)
                 try {
                     val found = fetch(
                         source,
                         videoId,
-                        searchTitle,
-                        searchArtist,
+                        combinedTitle,
+                        combinedArtist,
                         durationMs,
                         album,
                         recording,
                         hit,
                         documents::get,
                     )?.let { result(source, it) }
+                    if (found != null) resolvedBySource[source] = found
                     onSourceResult?.invoke(source, found)
                     found
                 } catch (cancelled: CancellationException) {
@@ -168,43 +213,45 @@ object LyricsRepository {
         }
 
         try {
-            pick(racing.map { (source, job) -> source to suspend { job.await() } }, prioritizeSyllableSync)
+            val winner = pick(racing.map { (source, job) -> source to suspend { job.await() } }, prioritizeSyllableSync)
+            if (winner != null) {
+                resolvedBySource[winner.source] = winner
+                resultsCache[cacheKey] = CachedLookup(winner, resolvedBySource.toMap())
+            }
+            winner
         } finally {
             // Whoever lost the race is no longer worth waiting on, and
             // coroutineScope will not return while they are still running.
+            mxmPrewarmJob.cancel()
             racing.forEach { it.second.cancel() }
             documents.cancel()
         }
     }
 
     /**
-     * The first word-synced result in [racing] order; failing that, the first
-     * line-synced one; failing that, the first plain one. Without
-     * [prioritizeSyllableSync], the first timed result wins outright.
+     * Walks the running lookups in priority order and returns the winner.
      *
-     * Plain and line-synced are kept apart: a plain result that happened to
-     * arrive first must not shadow a line-synced one further down the order.
+     * Taken out of [lyrics] so the choice rule can be tested without the
+     * network: each entry is a source and how to get its answer.
      */
     internal suspend fun pick(
         racing: List<Pair<LyricsSource, suspend () -> Result?>>,
         prioritizeSyllableSync: Boolean,
     ): Result? {
-        var lineSynced: Result? = null
-        var plain: Result? = null
+        var fallback: Result? = null
         for ((source, await) in racing) {
-            // If we already found a line-synced or better result, skip Genius completely
-            if ((lineSynced ?: plain) != null && source == LyricsSource.GENIUS) continue
-
-            val found = runCatching { await() }.getOrNull() ?: continue
-            if (found.lines.any { it.isWordSynced }) return found
-            if (found.lines.any { it.timeMs > 0 }) {
-                if (!prioritizeSyllableSync) return found
-                if (lineSynced == null) lineSynced = found
-            } else if (plain == null) {
-                plain = found
+            // Genius is an untimed web scrape; never touch it if a timed
+            // provider ahead of it has already supplied a usable fallback.
+            if (fallback != null && source == LyricsSource.GENIUS) continue
+            val found = runCatching { withTimeoutOrNull(8_000L) { await() } }.getOrNull() ?: continue
+            if (!prioritizeSyllableSync || found.lines.any { it.isWordSynced }) return found
+            // A timed fallback beats an untimed one (e.g. YouTube Music's plain
+            // shelf), so keep the first of each rather than the first overall.
+            if (fallback == null || (found.lines.any { it.timeMs > 0L } && fallback.lines.none { it.timeMs > 0L })) {
+                fallback = found
             }
         }
-        return lineSynced ?: plain
+        return fallback
     }
 
     private suspend fun fetch(
@@ -230,12 +277,13 @@ object LyricsRepository {
                     ?: BiniLyrics.lyrics(title, artist, durationMs, album, isrc, get))
                     ?.also { remember(videoId, it.isrc) }
                     ?.lines
+            LyricsSource.SPICY_LYRICS -> SpicyLyrics.lyrics(title, artist, durationMs, album, isrc)
             LyricsSource.UNISON -> Unison.lyrics(title, artist, durationMs, album)
             LyricsSource.SIMP_MUSIC -> SimpMusicLyrics.lyrics(videoId, durationMs)
             LyricsSource.YOUTUBE_TRANSCRIPT -> YouTubeTranscriptLyrics.lyrics(videoId)
             LyricsSource.YOUTUBE_MUSIC -> YouTubeMusicLyrics.lyrics(videoId)
             LyricsSource.LRCLIB -> LrcLib.lyrics(title, artist, durationMs)
-            LyricsSource.MUSIXMATCH -> Musixmatch.lyrics(title, artist, durationMs)
+            LyricsSource.MUSIXMATCH -> Musixmatch.lyrics(title, artist, durationMs, album)
             LyricsSource.PAXSENIX -> PaxSenix.lyrics(title, artist, durationMs, album)
             LyricsSource.PAXSENIX_SPOTIFY -> PaxSenix.spotifyLyrics(title, artist, durationMs)
             LyricsSource.PAXSENIX_MUSIXMATCH -> PaxSenix.musixmatchLyrics(title, artist, durationMs)
@@ -314,6 +362,32 @@ object LyricsRepository {
             override fun removeEldestEntry(eldest: Map.Entry<String, TrackMeta>) = size > REMEMBERED
         },
     )
+
+    private data class CachedLookup(
+        val winner: Result,
+        val bySource: Map<LyricsSource, Result>,
+    )
+
+    private const val MAX_CACHED_RESULTS = 24
+    private val resultsCache: MutableMap<String, CachedLookup> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, CachedLookup>(MAX_CACHED_RESULTS, 0.75f, true) {
+            override fun removeEldestEntry(eldest: Map.Entry<String, CachedLookup>) = size > MAX_CACHED_RESULTS
+        },
+    )
+
+    private fun cacheKeyFor(
+        videoId: String,
+        title: String,
+        artist: String,
+        sequence: List<LyricsSource>,
+        prioritizeSyllableSync: Boolean,
+    ): String = buildString {
+        append(videoId.ifBlank { "$title|$artist" })
+        append('|')
+        append(prioritizeSyllableSync)
+        append('|')
+        sequence.forEach { append(it.name).append(',') }
+    }
 
     private fun remember(videoId: String, isrc: String?) {
         if (isrc.isNullOrBlank() || videoId.isEmpty()) return

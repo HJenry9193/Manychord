@@ -2662,6 +2662,7 @@ fun NowPlayingScreen(
                                 LyricsPanel(
                                     lines = lyrics.orEmpty(),
                                     subLines = lyricsTranslation.subLines,
+                                    romanizedSubLines = lyricsTranslation.romanizedSubLines,
                                     trackKey = song.videoId,
                                     playhead = lyricsPlayhead,
                                     looking = !lyricsUnavailable,
@@ -4349,6 +4350,7 @@ fun NowPlayingScreen(
                                     LyricsPanel(
                                         lines = lyrics.orEmpty(),
                                         subLines = lyricsTranslation.subLines,
+                                        romanizedSubLines = lyricsTranslation.romanizedSubLines,
                                         trackKey = song.videoId,
                                         playhead = lyricsPlayhead,
                                         looking = !lyricsUnavailable,
@@ -4388,16 +4390,21 @@ fun NowPlayingScreen(
                                 label = "translateFade",
                             )
                             if (translateFade > 0.01f && !lyricPicker.picking) {
-                                Box(
+                                Row(
                                     modifier = Modifier
                                         .align(Alignment.BottomStart)
                                         .graphicsLayer { alpha = translateFade },
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     RomanizationToggleButton(
                                         state = lyricsTranslation.romanizationState,
                                         showingRomanization = lyricsTranslation.showingRomanization,
                                         enabled = translateShown && !lyrics.isNullOrEmpty(),
                                         onClick = lyricsTranslation.toggleRomanization,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    KaraokeToggleButton(
+                                        enabled = translateShown,
                                     )
                                 }
                                 Box(

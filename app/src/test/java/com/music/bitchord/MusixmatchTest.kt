@@ -3,7 +3,6 @@ package com.music.bitchord
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricWord
 import com.music.bitchord.data.lyrics.Musixmatch
-import com.music.bitchord.vpn.WireGuardVpnManager
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -48,26 +47,6 @@ class MusixmatchTest {
         assertEquals(1_000L, mapped[0].words.single().startMs)
         assertEquals(4_000L, mapped[0].words.single().endMs)
         assertEquals("절대 놓지 마", mapped[1].text)
-    }
-
-    @Test
-    fun `wireguard conf parser validates standard interface and peer config`() {
-        val sampleConf = """
-            [Interface]
-            PrivateKey = YAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=
-            Address = 10.0.0.2/32
-            DNS = 1.1.1.1
-
-            [Peer]
-            PublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=
-            Endpoint = 198.51.100.1:51820
-            AllowedIPs = 0.0.0.0/0, ::/0
-            PersistentKeepalive = 25
-        """.trimIndent()
-
-        val parsed = WireGuardVpnManager.parseConfig(sampleConf)
-        assertTrue(parsed.isSuccess)
-        assertEquals(1, parsed.getOrThrow().peers.size)
     }
 
     @Test

@@ -62,7 +62,11 @@ object LrcRed {
         // A known recording lrc.red doesn't have — a local file's tag naming a
         // release it never indexed — still gets a search: the same song is
         // often catalogued under a sibling release's code.
-        val hit = search(title, artist, durationMs) ?: return@withContext null
+        val queries = searchQueriesFor(title, artist)
+        val hit = queries.firstNotNullOfOrNull { (qTitle, qArtist) ->
+            search(qTitle, qArtist, title, artist, durationMs)
+        } ?: searchByArtistAndDuration(artist, title, durationMs)
+            ?: return@withContext null
         val found = hit.isrc?.let(::documentUrl)?.takeIf { it != known } ?: return@withContext null
         document(found, get)
     }
@@ -70,14 +74,73 @@ object LrcRed {
     private suspend fun document(url: String, get: suspend (String) -> String?): List<LyricLine>? =
         get(url)?.let(TtmlLyrics::parse)?.takeIf { it.isNotEmpty() }
 
-    private fun search(title: String, artist: String, durationMs: Long): Hit? {
+    private fun search(
+        queryTitle: String,
+        queryArtist: String,
+        matchTitle: String,
+        matchArtist: String,
+        durationMs: Long,
+    ): Hit? {
         val url = "${BASE}search.json".toHttpUrl().newBuilder()
-            .addQueryParameter("q", "$title $artist".trim())
+            .addQueryParameter("q", "$queryTitle $queryArtist".trim())
             .build()
         val body = lyricsGet(url.toString()) ?: return null
         val hits = runCatching { lyricsJson.decodeFromString<Response>(body) }.getOrNull()?.hits
             ?: return null
-        return best(hits, title, artist, durationMs)
+        return best(hits, matchTitle, matchArtist, durationMs)
+    }
+
+    /**
+     * Fallback for localized titles (e.g. `"회전목마 (Feat. Zion.T, 원슈타인)"` by `"sokodomo"`
+     * which is catalogued on Apple Music / lrc.red under its English title
+     * `"Merry-Go-Round (feat. Zion.T & Wonstein)"` by `"sokodomo"` at 249.75s):
+     * When title+artist search returns no hits and we have a non-Latin title with a known
+     * artist and duration, query lrc.red by artist name and select a unique recording by
+     * that exact artist whose duration is within 2.5 seconds and version tags match.
+     */
+    internal fun searchByArtistAndDuration(
+        artist: String,
+        wantedTitle: String,
+        durationMs: Long,
+    ): Hit? {
+        if (durationMs <= 0L) return null
+        val hasNonLatinTitle = wantedTitle.codePoints().anyMatch { cp ->
+            Character.isLetter(cp) && Character.UnicodeScript.of(cp) != Character.UnicodeScript.LATIN
+        }
+        if (!hasNonLatinTitle) return null
+
+        val wantedArtists = artist.artistCandidatesForLyricsSearch()
+            .flatMap(::artistsOf)
+            .toSet()
+        if (wantedArtists.isEmpty()) return null
+        val wantedVersion = versionOf(wantedTitle)
+        val seconds = durationMs / 1000.0
+
+        for (candidateArtist in artist.artistCandidatesForLyricsSearch()) {
+            if (candidateArtist.isBlank()) continue
+            val url = "${BASE}search.json".toHttpUrl().newBuilder()
+                .addQueryParameter("q", candidateArtist.trim())
+                .build()
+            val body = lyricsGet(url.toString()) ?: continue
+            val hits = runCatching { lyricsJson.decodeFromString<Response>(body) }.getOrNull()?.hits
+                ?: continue
+
+            val matchingArtistAndDuration = hits.filter { hit ->
+                val name = hit.title ?: return@filter false
+                val dur = hit.duration ?: return@filter false
+                val hitArtists = hit.artist.orEmpty().artistCandidatesForLyricsSearch()
+                    .flatMap(::artistsOf)
+                    .toSet()
+                hit.isrc?.let(::documentUrl) != null &&
+                    hitArtists.any { it in wantedArtists } &&
+                    versionOf(name) == wantedVersion &&
+                    abs(dur - seconds) <= 2.5
+            }
+            if (matchingArtistAndDuration.size == 1) {
+                return matchingArtistAndDuration.single()
+            }
+        }
+        return null
     }
 
     /**
@@ -87,7 +150,9 @@ object LrcRed {
      * and the wrong words scrolling in time with the right song is not, so
      * every test is a requirement rather than a score:
      *
-     *  - the title, outside its brackets and any " - " suffix, is the same;
+     *  - the title, outside its brackets and any " - " suffix, is the same
+     *    (or matches any split bilingual/parenthetical title candidate, e.g.
+     *    `"옥탑방 (Rooftop)"` matches `"옥탑방"` or `"Rooftop"`);
      *  - the words in those brackets that name a different recording
      *    ([VERSION_WORDS]: live, remix, acoustic…) are the same on both
      *    sides — "Remastered" and "From 'Aashiqui 2'" don't count;
@@ -98,9 +163,6 @@ object LrcRed {
      * rank breaks a tie.
      */
     fun best(hits: List<Hit>, title: String, artist: String, durationMs: Long): Hit? {
-        val wantedTitle = coreOf(title)
-        val wantedVersion = versionOf(title)
-        val wantedArtists = artistsOf(artist)
         val seconds = durationMs / 1000.0
 
         fun distance(hit: Hit): Double =
@@ -110,12 +172,39 @@ object LrcRed {
             .filter { hit ->
                 val name = hit.title ?: return@filter false
                 hit.isrc?.let(::documentUrl) != null &&
-                    coreOf(name) == wantedTitle &&
-                    versionOf(name) == wantedVersion &&
-                    (wantedArtists.isEmpty() || artistsOf(hit.artist.orEmpty()).any { it in wantedArtists }) &&
+                    matchesTitleAndArtist(name, hit.artist.orEmpty(), title, artist) &&
                     distance(hit) <= DURATION_TOLERANCE_SECONDS
             }
             .minByOrNull(::distance)
+    }
+
+    internal fun matchesTitleAndArtist(
+        candidateTitle: String,
+        candidateArtist: String,
+        wantedTitle: String,
+        wantedArtist: String,
+    ): Boolean {
+        val wantedTitles = wantedTitle.titleCandidatesForLyricsSearch()
+            .map(::coreOf)
+            .filter { it.isNotEmpty() }
+            .toSet()
+            .ifEmpty { setOf(coreOf(wantedTitle)) }
+        val candidateTitles = candidateTitle.titleCandidatesForLyricsSearch()
+            .map(::coreOf)
+            .filter { it.isNotEmpty() }
+            .toSet()
+            .ifEmpty { setOf(coreOf(candidateTitle)) }
+        val wantedVersion = versionOf(wantedTitle)
+        val wantedArtists = wantedArtist.artistCandidatesForLyricsSearch(fromTitle = wantedTitle)
+            .flatMap(::artistsOf)
+            .toSet()
+        val candidateArtists = candidateArtist.artistCandidatesForLyricsSearch(fromTitle = candidateTitle)
+            .flatMap(::artistsOf)
+            .toSet()
+
+        return candidateTitles.any { it in wantedTitles } &&
+            versionOf(candidateTitle) == wantedVersion &&
+            (wantedArtists.isEmpty() || candidateArtists.any { it in wantedArtists })
     }
 
     /** "Song (Live) - 2011 Remaster" → "song". */
@@ -125,8 +214,9 @@ object LrcRed {
 
     /** The version words in the parts [coreOf] throws away. */
     private fun versionOf(title: String): Set<String> {
-        val extras = BRACKETED.findAll(title).joinToString(" ") { it.value } +
-            " " + title.substringAfter(" - ", "")
+        val primary = title.substringBefore(MULTI_CANDIDATE_SEPARATOR).ifBlank { title }
+        val extras = BRACKETED.findAll(primary).joinToString(" ") { it.value } +
+            " " + primary.substringAfter(" - ", "")
         return normalized(extras).split(' ').filter { it in VERSION_WORDS }.toSet()
     }
 

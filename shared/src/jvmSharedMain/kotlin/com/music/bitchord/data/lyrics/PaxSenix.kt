@@ -67,14 +67,14 @@ object PaxSenix {
         artist: String,
         durationMs: Long,
     ): List<LyricLine>? = withContext(Dispatchers.IO) {
-        val query: HttpUrl.Builder.() -> Unit = {
-            addQueryParameter("t", title)
-            addQueryParameter("a", artist)
-            addQueryParameter("d", (durationMs / 1000).toString())
-        }
-        apiBody(apiUrl("lyrics/musixmatch").apply(query).build())
-            ?.let(::parseResponse)
-            ?: genericAuthenticatedLyrics(title, artist, durationMs)
+        searchQueriesFor(title, artist).firstNotNullOfOrNull { (qTitle, qArtist) ->
+            val query: HttpUrl.Builder.() -> Unit = {
+                addQueryParameter("t", qTitle)
+                addQueryParameter("a", qArtist)
+                addQueryParameter("d", (durationMs / 1000).toString())
+            }
+            apiBody(apiUrl("lyrics/musixmatch").apply(query).build())?.let(::parseResponse)
+        } ?: genericAuthenticatedLyrics(title, artist, durationMs)
     }
 
     private suspend fun searchPublicAppleTrackId(
@@ -83,16 +83,18 @@ object PaxSenix {
         durationMs: Long,
     ): String? {
         val token = appleToken() ?: return null
-        val url = APPLE_SEARCH.toHttpUrl().newBuilder()
-            .addQueryParameter("term", "$title $artist")
-            .addQueryParameter("types", "songs")
-            .addQueryParameter("limit", "10")
-            .addQueryParameter("l", "en-US")
-            .build()
-        val root = lyricsGetAuthorized(url.toString(), token)
-            ?.let { runCatching { lyricsJson.parseToJsonElement(it) }.getOrNull() }
-            ?: return null
-        return bestCandidate(root, title, artist, durationMs)?.id
+        return searchQueriesFor(title, artist).firstNotNullOfOrNull { (qTitle, qArtist) ->
+            val url = APPLE_SEARCH.toHttpUrl().newBuilder()
+                .addQueryParameter("term", "$qTitle $qArtist")
+                .addQueryParameter("types", "songs")
+                .addQueryParameter("limit", "10")
+                .addQueryParameter("l", "en-US")
+                .build()
+            val root = lyricsGetAuthorized(url.toString(), token)
+                ?.let { runCatching { lyricsJson.parseToJsonElement(it) }.getOrNull() }
+                ?: return@firstNotNullOfOrNull null
+            bestCandidate(root, title, artist, durationMs)?.id
+        }
     }
 
     private suspend fun appleToken(): String? = cachedAppleToken.get() ?: tokenMutex.withLock {
@@ -111,25 +113,25 @@ object PaxSenix {
         title: String,
         artist: String,
         durationMs: Long,
-    ): String? {
+    ): String? = searchQueriesFor(title, artist).firstNotNullOfOrNull { (qTitle, qArtist) ->
         val query: HttpUrl.Builder.() -> Unit = {
-            addQueryParameter("q", "$title $artist")
+            addQueryParameter("q", "$qTitle $qArtist")
         }
         val root = apiBody(apiUrl(path).apply(query).build())
             ?.let { runCatching { lyricsJson.parseToJsonElement(it) }.getOrNull() }
-            ?: return null
-        return bestCandidate(root, title, artist, durationMs)?.id
+            ?: return@firstNotNullOfOrNull null
+        bestCandidate(root, title, artist, durationMs)?.id
     }
 
     private fun genericAuthenticatedLyrics(
         title: String,
         artist: String,
         durationMs: Long,
-    ): List<LyricLine>? {
+    ): List<LyricLine>? = searchQueriesFor(title, artist).firstNotNullOfOrNull { (qTitle, qArtist) ->
         val url = apiUrl("lyrics/lrcget")
-            .addQueryParameter("q", "$title $artist")
+            .addQueryParameter("q", "$qTitle $qArtist")
             .build()
-        return apiBody(url)?.let { parseLrcGet(it, title, artist, durationMs) }
+        apiBody(url)?.let { parseLrcGet(it, title, artist, durationMs) }
     }
 
     /**
@@ -310,7 +312,19 @@ object PaxSenix {
     }
 
     private fun Candidate.score(wantedTitle: String, wantedArtist: String, wantedDuration: Long): Int {
-        var score = textScore(title, wantedTitle, 20, 10) + textScore(artist, wantedArtist, 15, 5)
+        val cTitles = title.titleCandidatesForLyricsSearch().ifEmpty { listOf(title) }
+        val wTitles = wantedTitle.titleCandidatesForLyricsSearch().ifEmpty { listOf(wantedTitle) }
+        val cArtists = artist.artistCandidatesForLyricsSearch().ifEmpty { listOf(artist) }
+        val wArtists = wantedArtist.artistCandidatesForLyricsSearch().ifEmpty { listOf(wantedArtist) }
+
+        val titlePoints = cTitles.maxOfOrNull { ct ->
+            wTitles.maxOfOrNull { wt -> textScore(ct, wt, 20, 10) } ?: 0
+        } ?: 0
+        val artistPoints = cArtists.maxOfOrNull { ca ->
+            wArtists.maxOfOrNull { wa -> textScore(ca, wa, 15, 5) } ?: 0
+        } ?: 0
+
+        var score = titlePoints + artistPoints
         if (wantedDuration > 0 && durationMs > 0) score += when {
             abs(durationMs - wantedDuration) < 3_000 -> 10
             abs(durationMs - wantedDuration) < 10_000 -> 5

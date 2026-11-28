@@ -48,5 +48,12 @@ AGENTS.md
 *.apk
 *.aab
 
-# Claude Code session files (launch configs, worktrees)
+# Local reference / example repositories & archives (never commit third-party reference code or zip dumps)
+.example/
+*.zip
+
+# AI agent & IDE session files (launch configs, worktrees, skills)
 .claude/
+.agents/
+.gemini/
+.cursor/

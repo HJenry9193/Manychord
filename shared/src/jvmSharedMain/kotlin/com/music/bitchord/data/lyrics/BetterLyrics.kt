@@ -43,17 +43,18 @@ object BetterLyrics {
         durationMs: Long,
         album: String?,
     ): List<LyricLine>? = withContext(Dispatchers.IO) {
-        val url = endpoint.toHttpUrl().newBuilder()
-            .addQueryParameter("s", title)
-            .addQueryParameter("a", artist)
-            .apply {
-                val seconds = durationMs / 1000
-                if (seconds > 0) addQueryParameter("d", seconds.toString())
-                if (!album.isNullOrBlank()) addQueryParameter("al", album)
-            }
-            .build()
+        searchQueriesFor(title, artist).firstNotNullOfOrNull { (qTitle, qArtist) ->
+            val url = endpoint.toHttpUrl().newBuilder()
+                .addQueryParameter("s", qTitle)
+                .addQueryParameter("a", qArtist)
+                .apply {
+                    val seconds = durationMs / 1000
+                    if (seconds > 0) addQueryParameter("d", seconds.toString())
+                    if (!album.isNullOrBlank()) addQueryParameter("al", album)
+                }
+                .build()
 
-        val body = lyricsGet(url.toString()) ?: return@withContext null
-        ProviderLyrics.parse(body)
+            lyricsGet(url.toString())?.let(ProviderLyrics::parse)?.takeIf { it.isNotEmpty() }
+        }
     }
 }

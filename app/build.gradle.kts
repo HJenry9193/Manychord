@@ -109,6 +109,8 @@ android {
         // the same GitHub release, told apart by file name. See
         // AppUpdateChecker.apkAssetUrl.
         buildConfigField("String", "UPDATE_APK_PREFIX", "\"BitChord-\"")
+        buildConfigField("String", "UPDATE_REPOSITORY", "\"kushagrasinghx/BitChord\"")
+        buildConfigField("String", "UPDATE_TAG_PREFIX", "\"v\"")
     }
 
     splits {
@@ -142,6 +144,9 @@ android {
             dimension = "env"
             applicationId = "com.dev.bitchord"
             resValue("string", "app_name", "BitChord Dev")
+            buildConfigField("String", "UPDATE_APK_PREFIX", "\"BitChord-4pril-\"")
+            buildConfigField("String", "UPDATE_REPOSITORY", "\"04pril/BitChord-Android\"")
+            buildConfigField("String", "UPDATE_TAG_PREFIX", "\"4pril-android-v\"")
         }
         create("prod") {
             dimension = "env"
@@ -195,9 +200,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Null without a keystore to sign with: the build then produces
-            // app-release-unsigned.apk instead of failing outright.
-            signingConfig = signingConfigs.findByName("release")
+            // Fall back to the debug signing key when no release keystore is configured,
+            // so `./gradlew :app:assembleProdRelease` produces a signed, installable
+            // Release APK with app name "BitChord".
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         /*
          * The release build, installable next to the dev and prod apps: same R8,
@@ -211,6 +217,21 @@ android {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".benchmark"
+            matchingFallbacks += listOf("release")
+        }
+        /*
+         * 4pril direct-install R8-optimised test APK.
+         *
+         * Unlike benchmark, this keeps the dev application's original
+         * package id (com.dev.bitchord) so an existing installation can be
+         * upgraded IF the signing certificate matches. It inherits the
+         * upstream release R8/shrink config. Test builds use the debug key
+         * when the fork's release keystore is not configured.
+         * No tweaks to original blur, glass, transitions or playback.
+         */
+        create("optimized") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
         }
     }
@@ -312,6 +333,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.webkit:webkit:1.18.0")
     implementation("androidx.navigation:navigation-compose:2.8.5")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
@@ -433,9 +455,6 @@ dependencies {
     // ---- SMB file shares: pure-Java SMB2/3 client (listing + streaming) ----
     implementation("com.hierynomus:smbj:0.15.0")
 
-    // ---- WireGuard VPN tunnel ----
-    implementation("com.wireguard.android:tunnel:1.0.20260102")
-
     // ---- Automix: on-device beat/downbeat model (Beat This!, MIT-licensed) ----
     // onnxruntime-android 1.28.0 with libonnxruntime.so rebuilt from the same
     // tag holding only the operators Automix's two models use: ~25 MB less per
@@ -526,8 +545,7 @@ tasks.matching { it.name == "installDevDebug" }.configureEach { finalizedBy(veri
  * The watch app rides inside the phone app, so "BitChord for Wear OS" in
  * Settings can put it on a watch — or update it — with no computer involved.
  *
- * Each phone variant carries the watch build of the same flavor *and* build
- * type: the same package (dev with dev, prod with prod) and the same signing
+ * Each phone variant carries a watch build of the same flavor and signing type: the same package (dev with dev, prod with prod) and the same signing
  * key, which is what the Wearable Data Layer needs before the two will talk at
  * all. A SHA-256 travels with it, so the phone can tell the watch's build from
  * the one it carries even when the version numbers match.
@@ -568,12 +586,18 @@ if (providers.gradleProperty("bitchord.bundleWear").orNull != "false" && findPro
     androidComponents.onVariants { variant ->
         val flavor = variant.productFlavors.firstOrNull { it.first == "env" }?.second ?: return@onVariants
         val type = variant.buildType ?: return@onVariants
-        // The benchmark build has no watch counterpart.
-        if (type != "debug" && type != "release") return@onVariants
+        val watchType = when (type) {
+            "debug", "release" -> type
+            // The optimized phone and bundled watch must use the same certificate.
+            "optimized" -> if (signing.getProperty("storeFile")?.let { rootProject.file(it).isFile } == true) "release" else "debug"
+            else -> return@onVariants
+        }
         val cap = variant.name.replaceFirstChar { it.uppercase() }
+        val watchVariant = (flavor + watchType.replaceFirstChar { it.uppercase() })
+            .replaceFirstChar { it.uppercase() }
         val bundle = tasks.register<BundleWearApk>("bundleWearApk$cap") {
-            dependsOn(":wearos:assemble$cap")
-            apks.from(rootProject.layout.projectDirectory.dir("wearos/build/outputs/apk/$flavor/$type"))
+            dependsOn(":wearos:assemble$watchVariant")
+            apks.from(rootProject.layout.projectDirectory.dir("wearos/build/outputs/apk/$flavor/$watchType"))
         }
         variant.sources.assets?.addGeneratedSourceDirectory(bundle, BundleWearApk::outputDir)
     }

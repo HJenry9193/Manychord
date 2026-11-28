@@ -269,6 +269,9 @@ object AppSettings {
      */
     val downloadLikedSongs = MutableStateFlow(false)
 
+    private val _ignoreUpdateNotifications = MutableStateFlow(false)
+    val ignoreUpdateNotifications = _ignoreUpdateNotifications.asStateFlow()
+
     /** Whether the active network charges for data. `null` while offline. */
     val meteredConnection = MutableStateFlow<Boolean?>(null)
 
@@ -405,6 +408,12 @@ object AppSettings {
     val spatialAudio = MutableStateFlow(false)
 
     /**
+     * Real-time Karaoke / Vocal Remover mode via [com.music.bitchord.playback.KaraokeAudioProcessor],
+     * suppressing center-panned lead vocals while retaining bass and accompaniment.
+     */
+    val karaokeMode = MutableStateFlow(false)
+
+    /**
      * The app's own equaliser, master switch.
      *
      * Separate from the system equaliser row beside it, which is still there and
@@ -505,6 +514,9 @@ object AppSettings {
 
     /** Swiping a song row plays it next instead of adding it to the end of the queue. */
     val swipeToPlayNext = MutableStateFlow(false)
+
+    /** Open Now Playing on song tap by default; explicit user choices still persist. */
+    val openFullPlayerOnSongTap = MutableStateFlow(true)
 
     /** Once a song has been suggested or played this session, AutoPlay won't offer it again. */
     val dontRepeatSuggestions = MutableStateFlow(false)
@@ -779,11 +791,6 @@ object AppSettings {
     val smbBasePath = MutableStateFlow("")
     val smbUsername = MutableStateFlow("")
     val smbPassword = MutableStateFlow("")
-
-    // ── WireGuard VPN ────────────────────────────────────────────────────
-    val wireguardEnabled = MutableStateFlow(false)
-    val wireguardConfig = MutableStateFlow("")
-    val wireguardConfigName = MutableStateFlow("")
 
     /**
      * Browse ids of the playlists pinned to the top of the Library tab, in the
@@ -1061,6 +1068,7 @@ object AppSettings {
         exportDownloads.value = prefs.getBoolean(KEY_EXPORT_DOWNLOADS, false)
         syncDownloadedPlaylists.value = prefs.getBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, false)
         downloadLikedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LIKED_SONGS, false)
+        _ignoreUpdateNotifications.value = prefs.getBoolean(KEY_IGNORE_UPDATE_NOTIFICATIONS, false)
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
         smartFadeEnabled.value = prefs.getBoolean(KEY_SMART_FADE, false)
         _autoMixArtwork.value = AutoMixArtworkPreferences(
@@ -1092,6 +1100,7 @@ object AppSettings {
         directSourceStream.value = prefs.getBoolean(KEY_DIRECT_SOURCE_STREAM, false)
         youtubePremiumAudio.value = prefs.getBoolean(KEY_YOUTUBE_PREMIUM_AUDIO, false)
         spatialAudio.value = prefs.getBoolean(KEY_SPATIAL_AUDIO, false)
+        karaokeMode.value = prefs.getBoolean(KEY_KARAOKE_MODE, false)
         equalizerEnabled.value = prefs.getBoolean(KEY_EQ_ENABLED, false)
         equalizerMode.value = runCatching {
             EqualizerMode.valueOf(prefs.getString(KEY_EQ_MODE, null) ?: EqualizerMode.DYNAMIC.name)
@@ -1129,6 +1138,7 @@ object AppSettings {
         lyricsCardLogo.value = prefs.getBoolean(KEY_LYRICS_CARD_LOGO, true)
         showQueueHistory.value = prefs.getBoolean(KEY_SHOW_QUEUE_HISTORY, false)
         swipeToPlayNext.value = prefs.getBoolean(KEY_SWIPE_TO_PLAY_NEXT, false)
+        openFullPlayerOnSongTap.value = prefs.getBoolean(KEY_OPEN_FULL_PLAYER_ON_SONG_TAP, true)
         dontRepeatSuggestions.value = prefs.getBoolean(KEY_DONT_REPEAT_SUGGESTIONS, false)
         preferMusicOnly.value = prefs.getBoolean(KEY_PREFER_MUSIC_ONLY, false)
         hideRecents.value = prefs.getBoolean(KEY_HIDE_RECENTS, false)
@@ -1216,9 +1226,6 @@ object AppSettings {
         smbBasePath.value = prefs.getString(KEY_SMB_BASE_PATH, "").orEmpty()
         smbUsername.value = prefs.getString(KEY_SMB_USERNAME, "").orEmpty()
         smbPassword.value = authStore.smbPassword.orEmpty()
-        wireguardEnabled.value = prefs.getBoolean(KEY_WIREGUARD_ENABLED, false)
-        wireguardConfig.value = secret(KEY_WIREGUARD_CONFIG)
-        wireguardConfigName.value = prefs.getString(KEY_WIREGUARD_CONFIG_NAME, "").orEmpty()
         com.music.bitchord.data.smb.SmbAuth.update(
             smbHost.value,
             smbShare.value,
@@ -1469,6 +1476,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_SPATIAL_AUDIO, value).apply()
     }
 
+    fun setKaraokeMode(value: Boolean) {
+        karaokeMode.value = value
+        prefs.edit().putBoolean(KEY_KARAOKE_MODE, value).apply()
+    }
+
     fun setEqualizerEnabled(value: Boolean) {
         equalizerEnabled.value = value
         prefs.edit().putBoolean(KEY_EQ_ENABLED, value).apply()
@@ -1614,6 +1626,11 @@ object AppSettings {
     fun setSwipeToPlayNext(value: Boolean) {
         swipeToPlayNext.value = value
         prefs.edit().putBoolean(KEY_SWIPE_TO_PLAY_NEXT, value).apply()
+    }
+
+    fun setOpenFullPlayerOnSongTap(value: Boolean) {
+        openFullPlayerOnSongTap.value = value
+        prefs.edit().putBoolean(KEY_OPEN_FULL_PLAYER_ON_SONG_TAP, value).apply()
     }
 
     fun setDontRepeatSuggestions(value: Boolean) {
@@ -2007,6 +2024,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, value).apply()
     }
 
+    fun setIgnoreUpdateNotifications(value: Boolean) {
+        _ignoreUpdateNotifications.value = value
+        prefs.edit().putBoolean(KEY_IGNORE_UPDATE_NOTIFICATIONS, value).apply()
+    }
+
     fun setDownloadLikedSongs(value: Boolean) {
         downloadLikedSongs.value = value
         prefs.edit().putBoolean(KEY_DOWNLOAD_LIKED_SONGS, value).apply()
@@ -2242,25 +2264,6 @@ object AppSettings {
         setSmbPassword("")
     }
 
-    fun setWireguardEnabled(value: Boolean) {
-        wireguardEnabled.value = value
-        prefs.edit().putBoolean(KEY_WIREGUARD_ENABLED, value).apply()
-    }
-
-    fun setWireguardConfig(configText: String, fileName: String) {
-        val normalizedConfig = configText.trim()
-        val normalizedName = fileName.trim()
-        wireguardConfig.value = normalizedConfig
-        wireguardConfigName.value = normalizedName
-        putSecret(KEY_WIREGUARD_CONFIG, normalizedConfig)
-        prefs.edit().putString(KEY_WIREGUARD_CONFIG_NAME, normalizedName).apply()
-    }
-
-    fun clearWireguardConfig() {
-        setWireguardEnabled(false)
-        setWireguardConfig("", "")
-    }
-
     private fun publishSmbAuth() {
         if (!this::prefs.isInitialized || !this::authStore.isInitialized) return
         com.music.bitchord.data.smb.SmbAuth.update(
@@ -2398,7 +2401,6 @@ object AppSettings {
         KEY_LISTENBRAINZ_TOKEN,
         KEY_SPOTIFY_SPDC_TOKEN,
         KEY_PAXSENIX_API_KEY,
-        KEY_WIREGUARD_CONFIG,
     )
 
     /**
@@ -2451,6 +2453,7 @@ object AppSettings {
     private const val KEY_EXPORT_DOWNLOADS = "export_downloads"
     private const val KEY_SYNC_DOWNLOADED_PLAYLISTS = "sync_downloaded_playlists"
     private const val KEY_DOWNLOAD_LIKED_SONGS = "download_liked_songs"
+    private const val KEY_IGNORE_UPDATE_NOTIFICATIONS = "fourpril_ignore_update_notifications"
     private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_SMART_FADE = "smart_fade_enabled"
     private const val KEY_AUTOMIX_ART_TRANSITION = "automix_art_transition"
@@ -2469,6 +2472,7 @@ object AppSettings {
     private const val KEY_DIRECT_SOURCE_STREAM = "direct_source_stream"
     private const val KEY_YOUTUBE_PREMIUM_AUDIO = "youtube_premium_audio"
     private const val KEY_SPATIAL_AUDIO = "spatial_audio"
+    private const val KEY_KARAOKE_MODE = "karaoke_mode"
     private const val KEY_EQ_ENABLED = "equalizer_enabled"
     private const val KEY_EQ_MODE = "equalizer_mode"
     private const val KEY_EQ_TONE_X = "equalizer_tone_x"
@@ -2498,6 +2502,7 @@ object AppSettings {
     private const val KEY_LYRICS_CARD_LOGO = "lyrics_card_logo"
     private const val KEY_SHOW_QUEUE_HISTORY = "show_queue_history"
     private const val KEY_SWIPE_TO_PLAY_NEXT = "swipe_to_play_next"
+    private const val KEY_OPEN_FULL_PLAYER_ON_SONG_TAP = "open_full_player_on_song_tap"
     private const val KEY_DONT_REPEAT_SUGGESTIONS = "dont_repeat_suggestions"
     private const val KEY_PREFER_MUSIC_ONLY = "prefer_music_only"
     private const val KEY_HIDE_RECENTS = "hide_recents"
@@ -2549,9 +2554,6 @@ object AppSettings {
     private const val KEY_SMB_SHARE = "smb_share"
     private const val KEY_SMB_BASE_PATH = "smb_base_path"
     private const val KEY_SMB_USERNAME = "smb_username"
-    private const val KEY_WIREGUARD_ENABLED = "wireguard_enabled"
-    private const val KEY_WIREGUARD_CONFIG = "wireguard_config"
-    private const val KEY_WIREGUARD_CONFIG_NAME = "wireguard_config_name"
     private const val KEY_PINNED_PLAYLISTS = "pinned_playlists"
 
     private const val KEY_LASTFM_ENABLED = "lastfm_enabled"

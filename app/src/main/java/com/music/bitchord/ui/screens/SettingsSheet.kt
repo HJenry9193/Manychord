@@ -176,7 +176,6 @@ import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.stats.Backup
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.ui.player.fullBleedArtworkAvailable
-import com.music.bitchord.vpn.WireGuardVpnManager
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import java.util.Locale
@@ -248,6 +247,7 @@ fun SettingsScreen(
     // which caches the codec-list walk for the life of the process.
     val dolbyAtmosSupported = DeviceCodecs.playsDolbyAtmos
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
+    val karaokeMode by AppSettings.karaokeMode.collectAsStateWithLifecycle()
     val nerdStats by AppSettings.showNerdStats.collectAsStateWithLifecycle()
     val bestPart by AppSettings.showBestPart.collectAsStateWithLifecycle()
     val listenTogetherButton by AppSettings.showListenTogetherButton.collectAsStateWithLifecycle()
@@ -294,12 +294,14 @@ fun SettingsScreen(
     val exportDownloads by AppSettings.exportDownloads.collectAsStateWithLifecycle()
     val syncDownloadedPlaylists by AppSettings.syncDownloadedPlaylists.collectAsStateWithLifecycle()
     val downloadLikedSongs by AppSettings.downloadLikedSongs.collectAsStateWithLifecycle()
+    val ignoreUpdateNotifications by AppSettings.ignoreUpdateNotifications.collectAsStateWithLifecycle()
     val stopOnTaskRemoved by AppSettings.stopOnTaskRemoved.collectAsStateWithLifecycle()
     val hideVolumeBar by AppSettings.hideVolumeBar.collectAsStateWithLifecycle()
     val hideStatusBarInPlayer by AppSettings.hideStatusBarInPlayer.collectAsStateWithLifecycle()
     val hideSongStatus by AppSettings.hideSongStatus.collectAsStateWithLifecycle()
     val showQueueHistory by AppSettings.showQueueHistory.collectAsStateWithLifecycle()
     val swipeToPlayNext by AppSettings.swipeToPlayNext.collectAsStateWithLifecycle()
+    val openFullPlayerOnSongTap by AppSettings.openFullPlayerOnSongTap.collectAsStateWithLifecycle()
     val dontRepeatSuggestions by AppSettings.dontRepeatSuggestions.collectAsStateWithLifecycle()
     val preferMusicOnly by AppSettings.preferMusicOnly.collectAsStateWithLifecycle()
     val squareVideoThumbnails by AppSettings.squareVideoThumbnails.collectAsStateWithLifecycle()
@@ -339,11 +341,6 @@ fun SettingsScreen(
     val listenBrainzToken by AppSettings.listenBrainzToken.collectAsStateWithLifecycle()
 
     val replayGenres by AppSettings.replayGenres.collectAsStateWithLifecycle()
-    val wireguardEnabled by AppSettings.wireguardEnabled.collectAsStateWithLifecycle()
-    val wireguardConfig by AppSettings.wireguardConfig.collectAsStateWithLifecycle()
-    val wireguardConfigName by AppSettings.wireguardConfigName.collectAsStateWithLifecycle()
-    val wireguardStatus by WireGuardVpnManager.status.collectAsStateWithLifecycle()
-    val wireguardError by WireGuardVpnManager.errorMessage.collectAsStateWithLifecycle()
 
     // Read here so the row can say "In a party · ABC123" rather than making
     // somebody open the screen to find out whether they are still in one.
@@ -370,31 +367,6 @@ fun SettingsScreen(
         ActivityResultContracts.StartActivityForResult(),
     ) {
         showPerformanceConfirmation = true
-    }
-    val wireguardPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK && AppSettings.wireguardEnabled.value) {
-            WireGuardVpnManager.connect(context)
-        }
-    }
-    val wireguardConfigPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        WireGuardVpnManager.importConfig(context, uri)
-            .onSuccess {
-                WireGuardVpnManager.connect(context) { intent ->
-                    wireguardPermissionLauncher.launch(intent)
-                }
-            }
-            .onFailure { err ->
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.wireguard_config_invalid, err.message ?: context.getString(R.string.unknown_error)),
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
     }
     val localMusicFolderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
@@ -559,6 +531,18 @@ fun SettingsScreen(
                         onClick = onSources,
                     )
                 }
+                row("App-local proxy", "proxy", "socks5", "http", "wireguard") {
+                    SettingsRow(
+                        icon = Icons.Rounded.Wifi,
+                        title = "App-local proxy",
+                        subtitle = "HTTP / SOCKS5 (restart required)",
+                        onClick = {
+                            context.startActivity(
+                                Intent(context, com.music.bitchord.proxy.AppProxySettingsActivity::class.java),
+                            )
+                        },
+                    )
+                }
                 // One line on purpose: it qualifies the row above rather than
                 // being a setting of its own, so it reads as part of Sources.
                 val directSourceTitle = stringResource(R.string.direct_source_stream)
@@ -629,63 +613,6 @@ fun SettingsScreen(
                             onClick = { AppSettings.setDolbyAtmos(!dolbyAtmos) },
                         )
                     }
-                }
-            }
-
-            SearchableSettingsGroup(search, header = stringResource(R.string.wireguard_vpn)) {
-                val vpnTitle = stringResource(R.string.wireguard_vpn)
-                val configLabel = wireguardConfigName.ifBlank { "wireguard.conf" }
-                val vpnSubtitle = when {
-                    wireguardStatus == WireGuardVpnManager.Status.CONNECTED ->
-                        stringResource(R.string.wireguard_status_connected, configLabel)
-                    wireguardStatus == WireGuardVpnManager.Status.CONNECTING ->
-                        stringResource(R.string.wireguard_status_connecting, configLabel)
-                    wireguardStatus == WireGuardVpnManager.Status.ERROR && !wireguardError.isNullOrBlank() ->
-                        stringResource(R.string.wireguard_status_error, wireguardError.orEmpty())
-                    else -> stringResource(R.string.wireguard_vpn_subtitle)
-                }
-                val toggleVpn: (Boolean) -> Unit = { enabled ->
-                    if (enabled) {
-                        if (wireguardConfig.isBlank()) {
-                            wireguardConfigPicker.launch(arrayOf("*/*"))
-                        } else {
-                            AppSettings.setWireguardEnabled(true)
-                            WireGuardVpnManager.connect(context) { intent ->
-                                wireguardPermissionLauncher.launch(intent)
-                            }
-                        }
-                    } else {
-                        AppSettings.setWireguardEnabled(false)
-                        WireGuardVpnManager.disconnect(context)
-                    }
-                }
-                row(vpnTitle, "vpn", "wireguard", "tunnel", "conf", "network") {
-                    SettingsRow(
-                        icon = SfIcons.Lock,
-                        title = vpnTitle,
-                        subtitle = vpnSubtitle,
-                        badge = stringResource(R.string.connected).takeIf {
-                            wireguardStatus == WireGuardVpnManager.Status.CONNECTED
-                        },
-                        trailing = {
-                            IosSwitch(
-                                checked = wireguardEnabled && wireguardConfig.isNotBlank(),
-                                onCheckedChange = toggleVpn,
-                            )
-                        },
-                        onClick = { toggleVpn(!(wireguardEnabled && wireguardConfig.isNotBlank())) },
-                    )
-                }
-                val configFileTitle = stringResource(R.string.wireguard_config_file)
-                row(configFileTitle, "vpn", "wireguard", "conf", "config", "file") {
-                    SettingsRow(
-                        icon = SfIcons.Folder,
-                        title = configFileTitle,
-                        subtitle = wireguardConfigName.ifBlank {
-                            stringResource(R.string.wireguard_config_select)
-                        },
-                        onClick = { wireguardConfigPicker.launch(arrayOf("*/*")) },
-                    )
                 }
             }
 
@@ -1093,6 +1020,23 @@ fun SettingsScreen(
                             )
                         },
                         onClick = { AppSettings.setSpatialAudio(!spatialAudio) },
+                    )
+                }
+            }
+            val karaokeTitle = stringResource(R.string.karaoke_mode_title)
+            row(karaokeTitle, "karaoke", "vocal", "mr", "instrumental", "노래방", "보컬") {
+                BypassedByBitPerfect(bitPerfectReady) {
+                    SettingsRow(
+                        icon = Icons.Rounded.MusicOff,
+                        title = karaokeTitle,
+                        subtitle = stringResource(R.string.karaoke_mode_subtitle),
+                        trailing = {
+                            IosSwitch(
+                                checked = karaokeMode,
+                                onCheckedChange = AppSettings::setKaraokeMode,
+                            )
+                        },
+                        onClick = { AppSettings.setKaraokeMode(!karaokeMode) },
                     )
                 }
             }
@@ -1780,6 +1724,21 @@ fun SettingsScreen(
         // No footer: it only restated the stop-on-close row's own subtitle,
         // which sits four rows above it and says the same thing in fewer words.
         if (shows(SettingsCategory.MISCELLANEOUS)) SearchableSettingsGroup(search, header = stringResource(R.string.miscellaneous)) {
+            val openFullPlayerTitle = stringResource(R.string.fourpril_open_full_player_on_tap)
+            row(openFullPlayerTitle, "player", "mini player", "full player", "now playing", "tap") {
+                SettingsRow(
+                    icon = Icons.Rounded.Fullscreen,
+                    title = openFullPlayerTitle,
+                    subtitle = stringResource(R.string.fourpril_open_full_player_on_tap_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = openFullPlayerOnSongTap,
+                            onCheckedChange = AppSettings::setOpenFullPlayerOnSongTap,
+                        )
+                    },
+                    onClick = { AppSettings.setOpenFullPlayerOnSongTap(!openFullPlayerOnSongTap) },
+                )
+            }
             val playNextOnSwipeTitle = stringResource(R.string.play_next_on_swipe)
             row(playNextOnSwipeTitle, "swipe", "queue") {
                 SettingsRow(
@@ -1857,6 +1816,21 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { AppSettings.setShowListenTogetherButton(!listenTogetherButton) },
+                )
+            }
+            val ignoreUpdatesTitle = stringResource(R.string.fourpril_ignore_update_notifications)
+            row(ignoreUpdatesTitle, "updates", "notification", "업데이트", "알림") {
+                SettingsRow(
+                    icon = SfIcons.VisibilityOff,
+                    title = ignoreUpdatesTitle,
+                    subtitle = stringResource(R.string.fourpril_ignore_update_notifications_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = ignoreUpdateNotifications,
+                            onCheckedChange = AppSettings::setIgnoreUpdateNotifications,
+                        )
+                    },
+                    onClick = { AppSettings.setIgnoreUpdateNotifications(!ignoreUpdateNotifications) },
                 )
             }
             val hideStatusBarTitle = stringResource(R.string.hide_status_bar_in_player)

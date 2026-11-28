@@ -53,6 +53,7 @@ import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
@@ -110,6 +111,7 @@ import com.music.bitchord.data.lyrics.EmbeddedLyrics
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
 import com.music.bitchord.data.lyrics.LyricsSource
+import com.music.bitchord.data.lyrics.LyricsTranslation
 import com.music.bitchord.data.model.NOTIFICATION_ART_PX
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.QueueEntryIdentity
@@ -669,6 +671,8 @@ class PlaybackService : MediaLibraryService() {
      */
     private val spatialAudioProcessorA = SpatialAudioProcessor()
     private val spatialAudioProcessorB = SpatialAudioProcessor()
+    private val karaokeAudioProcessorA = KaraokeAudioProcessor()
+    private val karaokeAudioProcessorB = KaraokeAudioProcessor()
     private val equalizerProcessorA = EqualizerProcessor()
     private val equalizerProcessorB = EqualizerProcessor()
     private val transitionFilterA = TransitionFilterProcessor()
@@ -713,7 +717,7 @@ class PlaybackService : MediaLibraryService() {
     private val trackAnalyzer = com.music.bitchord.playback.smart.TrackAnalyzer(this, AudioCache)
 
     /** Shared with the crossfade's tail player, so both read the same disk cache. */
-    private var mediaSourceFactory: DefaultMediaSourceFactory? = null
+    private var mediaSourceFactory: MediaSource.Factory? = null
 
     /** Last sampled position of the playing track, in seconds. */
     private var lastPositionSeconds = 0L
@@ -927,6 +931,8 @@ class PlaybackService : MediaLibraryService() {
     private val manualUpgradeThrottle = ManualUpgradeThrottle(MANUAL_UPGRADE_COOLDOWN_MS)
     /** The upcoming ids read-ahead was last asked to warm, so an unchanged queue isn't asked again. */
     private var preferredPrefetchRequest: List<String>? = null
+    private var nextLyricsPrefetchJob: Job? = null
+    private var prefetchedNextLyricsId: String? = null
     private var autoplaySeed: String? = null
 
     /** Index in the live queue represented by entry zero of the persisted window. */
@@ -1283,7 +1289,7 @@ class PlaybackService : MediaLibraryService() {
             checkQueueUndoValidity()
             // Whether or not it is playing: a held video buffers until this answers.
             convertVideosAround(exoPlayer)
-            if (exoPlayer.isPlaying) prefetchAround(exoPlayer)
+            if (exoPlayer.isPlaying || exoPlayer.playWhenReady) prefetchAround(exoPlayer)
             // A queue edit can change what follows gaplessly, and the loudness
             // stage switches to that track on its own at the boundary.
             activeLoudness().nextMediaId = nextMediaIdOf(exoPlayer)
@@ -1330,6 +1336,7 @@ class PlaybackService : MediaLibraryService() {
             )
             activeTrackIsDolbyAtmos = NerdStats.isDolbyAtmosMime(format.sampleMimeType)
             applySpatialAudioEnabled()
+            applyKaraokeEnabled()
             publishNerdStats()
             currentAudioInputFormat = format
             applyOutputRoute()
@@ -1561,7 +1568,13 @@ class PlaybackService : MediaLibraryService() {
                 mediaIdIn(dataSpec.uri)?.let { id -> runBlocking(about) { DirectSourceGate.awaitOpen(id) } }
                 val directYouTube =
                     dataSpec.uri.getQueryParameter(DIRECT_YOUTUBE_PARAMETER) == "1"
-                val stream = runBlocking(about) {
+                val fullMediaId = mediaIdIn(dataSpec.uri)
+                val cachedSourceStream = if (!directYouTube && fullMediaId != null) {
+                    StreamChoice.of(fullMediaId)
+                } else {
+                    null
+                }
+                val stream = cachedSourceStream ?: runBlocking(about) {
                     withTimeout(RESOLVE_TIMEOUT_MS) {
                         if (directYouTube) {
                             SourceResolver.youtubeFallback(SourceResolver.targetIn(dataSpec.uri))
@@ -1569,12 +1582,16 @@ class PlaybackService : MediaLibraryService() {
                             SourceResolver.resolve(dataSpec.uri)
                         }
                     }
+                }?.also { resolved ->
+                    if (!directYouTube && fullMediaId != null) {
+                        StreamChoice.remember(fullMediaId, resolved, substituted = false)
+                    }
                 } ?: throw java.io.IOException(
                     if (directYouTube) {
                         "No YouTube audio fallback matched ${dataSpec.uri.getQueryParameter("n")}"
                     } else {
                         "No enabled source could serve ${dataSpec.uri.getQueryParameter("n")}"
-                    },
+                    }
                 )
                 val configId = dataSpec.uri.getQueryParameter("s")
                 val sourceName = if (directYouTube) {
@@ -1585,7 +1602,6 @@ class PlaybackService : MediaLibraryService() {
                         ?: "Source"
                 }
                 val trackParam = dataSpec.uri.getQueryParameter("t")
-                val fullMediaId = mediaIdIn(dataSpec.uri)
                 NerdStats.onSourceStream(fullMediaId ?: trackParam, stream.format, sourceName)
                 if (fullMediaId != null) {
                     NerdStats.recordSource(fullMediaId, sourceName)
@@ -1895,17 +1911,30 @@ class PlaybackService : MediaLibraryService() {
         AudioCache.setUpstream(defaultDataSourceFactory)
         // DsdExtractorsFactory: the stock extractors plus DSF/DFF, which Media3
         // cannot open at all. A DSD file leaves the extractor as float PCM.
-        mediaSourceFactory = DefaultMediaSourceFactory(
+        val baseMediaSourceFactory = DefaultMediaSourceFactory(
             MusicOnlyPlayback.holdingFactory(AudioCache.playbackFactory(defaultDataSourceFactory)),
             DsdExtractorsFactory(),
         )
             .setLoadErrorHandlingPolicy(PermanentAwareLoadErrorPolicy())
+        mediaSourceFactory = object : MediaSource.Factory by baseMediaSourceFactory {
+            override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+                player?.let { live ->
+                    if (live.currentMediaItem?.mediaId == mediaItem.mediaId &&
+                        (live.isPlaying || live.playWhenReady)
+                    ) {
+                        prefetchAround(live)
+                    }
+                }
+                return baseMediaSourceFactory.createMediaSource(mediaItem)
+            }
+        }
         // The watch, when it is the speaker, reads tracks through this same chain.
         WearBridge.attachStreams(AudioCache.playbackFactory(defaultDataSourceFactory))
 
         configuredFloatOutput = shouldEnableFloatOutput()
         val exoPlayer = buildPlayer(
             spatialAudioProcessorA,
+            karaokeAudioProcessorA,
             equalizerProcessorA,
             transitionFilterA,
             loudnessA,
@@ -1913,6 +1942,7 @@ class PlaybackService : MediaLibraryService() {
         )
         val sparePlayer = buildPlayer(
             spatialAudioProcessorB,
+            karaokeAudioProcessorB,
             equalizerProcessorB,
             transitionFilterB,
             loudnessB,
@@ -4164,12 +4194,13 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun buildPlayer(
         spatial: SpatialAudioProcessor,
+        karaoke: KaraokeAudioProcessor,
         equalizer: EqualizerProcessor,
         filter: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
         ownsSession: Boolean,
     ): ExoPlayer = ExoPlayer.Builder(this)
-        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, filter, loudness))
+        .setRenderersFactory(silenceSkippingRenderers(spatial, karaoke, equalizer, filter, loudness))
         .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
         .setLoadControl(farBufferingLoadControl())
         .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
@@ -4374,6 +4405,7 @@ class PlaybackService : MediaLibraryService() {
         // corrects it — see [formatListener]'s onAudioInputFormatChanged.
         activeTrackIsDolbyAtmos = NerdStats.declaredFormat(mediaItem?.mediaId)?.isDolbyAtmos == true
         applySpatialAudioEnabled()
+        applyKaraokeEnabled()
 
         // A genuinely different track, so the gain is re-read for it. A
         // quality upgrade never reaches here — it returns early in
@@ -7152,6 +7184,52 @@ class PlaybackService : MediaLibraryService() {
         }
 
         warm(upcomingSongs)
+        prefetchNextLyricsAndTranslation(upcomingSongs.firstOrNull())
+    }
+
+    /**
+     * Pre-resolves and caches the next song's lyrics and its translation in the
+     * background while the current track is playing, so advancing to the next
+     * track displays lyrics and translations with zero network wait.
+     */
+    private fun prefetchNextLyricsAndTranslation(nextSong: Song?) {
+        if (nextSong == null || !AppSettings.syncedLyrics.value) return
+        val nextId = nextSong.videoId
+        if (nextId.isBlank() || nextId == prefetchedNextLyricsId) return
+        prefetchedNextLyricsId = nextId
+        nextLyricsPrefetchJob?.cancel()
+        val durationMs = TrackMatcher.targetOf(nextSong).durationSec?.let { it * 1_000L } ?: 0L
+        nextLyricsPrefetchJob = scope.launch(Dispatchers.IO) {
+            if (durationMs <= 0L && nextSong.localUri == null) return@launch
+            val found = runCatching {
+                LyricsRepository.lyrics(
+                    videoId = nextId,
+                    title = nextSong.title,
+                    artist = nextSong.artist,
+                    durationMs = durationMs,
+                    album = nextSong.albumName,
+                    sources = AppSettings.lyricsSources.value,
+                    order = AppSettings.lyricsSourceOrder.value,
+                    prioritizeSyllableSync = AppSettings.prioritizeSyllableSync.value,
+                )
+            }.getOrNull() ?: return@launch
+
+            val targetLang = AppSettings.translationLanguage.value.ifBlank {
+                Locale.getDefault().language.ifBlank { "ko" }
+            }
+            if (targetLang.isNotBlank() && found.lines.isNotEmpty()) {
+                runCatching {
+                    LyricsTranslation.translate(
+                        trackId = nextId,
+                        lines = found.lines,
+                        targetLanguageTag = targetLang,
+                        title = nextSong.title,
+                        artist = nextSong.artist,
+                        durationMs = durationMs,
+                    )
+                }
+            }
+        }
     }
 
     /** Audio-version lookups running for the music-only setting, by video id. */
@@ -7369,6 +7447,8 @@ class PlaybackService : MediaLibraryService() {
     /** Stops both rendition selection and byte read-ahead, and makes resume retry. */
     private fun cancelPrefetch() {
         preferredPrefetchRequest = null
+        nextLyricsPrefetchJob?.cancel()
+        nextLyricsPrefetchJob = null
         AudioCache.cancel()
     }
 
@@ -7554,6 +7634,7 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun silenceSkippingRenderers(
         spatial: SpatialAudioProcessor,
+        karaoke: KaraokeAudioProcessor,
         equalizer: EqualizerProcessor,
         transition: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
@@ -7637,7 +7718,7 @@ class PlaybackService : MediaLibraryService() {
             // them for the same reason: it belongs to the listener and
             // the whole session, while the transition filter belongs to
             // one handoff and has to have the last word on it.
-            val dspChain = DspChain(spatial, equalizer, transition, loudness)
+            val dspChain = DspChain(spatial, karaoke, equalizer, transition, loudness)
             val precision = PrecisionAudioSink(
                 delegate = defaultSink,
                 dspChain = dspChain,
@@ -7890,6 +7971,7 @@ class PlaybackService : MediaLibraryService() {
         spareFilter = transitionFilterB
         val newActive = buildPlayer(
             spatialAudioProcessorA,
+            karaokeAudioProcessorA,
             equalizerProcessorA,
             transitionFilterA,
             loudnessA,
@@ -7897,6 +7979,7 @@ class PlaybackService : MediaLibraryService() {
         )
         val newSpare = buildPlayer(
             spatialAudioProcessorB,
+            karaokeAudioProcessorB,
             equalizerProcessorB,
             transitionFilterB,
             loudnessB,
@@ -7911,6 +7994,7 @@ class PlaybackService : MediaLibraryService() {
         newActive.repeatMode = repeatMode
         applyEqualizer()
         applySpatialAudioEnabled()
+        applyKaraokeEnabled()
         if (items.isNotEmpty()) {
             newActive.setMediaItems(items, index.coerceIn(items.indices), position)
             // By hand, because the listener is attached below this: the
@@ -8105,6 +8189,9 @@ class PlaybackService : MediaLibraryService() {
             AppSettings.spatialAudio.collect { applySpatialAudioEnabled() }
         }
         scope.launch {
+            AppSettings.karaokeMode.collect { applyKaraokeEnabled() }
+        }
+        scope.launch {
             AppSettings.loudnessNormalization.collect {
                 setupLoudness(player?.currentMediaItem?.mediaId)
             }
@@ -8178,6 +8265,12 @@ class PlaybackService : MediaLibraryService() {
         val enabled = AppSettings.spatialAudio.value && !activeTrackIsDolbyAtmos
         spatialAudioProcessorA.enabled = enabled
         spatialAudioProcessorB.enabled = enabled
+    }
+
+    private fun applyKaraokeEnabled() {
+        val enabled = AppSettings.karaokeMode.value && !activeTrackIsDolbyAtmos
+        karaokeAudioProcessorA.enabled = enabled
+        karaokeAudioProcessorB.enabled = enabled
     }
 
     /**
@@ -8586,7 +8679,6 @@ class PlaybackService : MediaLibraryService() {
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
-        com.music.bitchord.vpn.WireGuardVpnManager.disconnect(applicationContext)
         if (AppSettings.stopOnTaskRemoved.value) {
             crossfade?.cancelAutoMixVisual()
             // A receiver left playing with nothing on the phone to drive it
@@ -8701,7 +8793,6 @@ class PlaybackService : MediaLibraryService() {
         NerdStats.forgetLastSession()
         localBitrateCache.clear()
         measuredBitrateCache.clear()
-        com.music.bitchord.vpn.WireGuardVpnManager.disconnect(applicationContext)
         super.onDestroy()
     }
 

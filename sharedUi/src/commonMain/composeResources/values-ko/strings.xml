@@ -289,4 +289,7 @@
     <string name="queue_download">다운로드</string>
     <string name="queue_selection_remove">제거</string>
     <string name="queue_add_all_to_playlist">모두 재생목록에 추가</string>
+    <string name="karaoke_mode">노래방 모드 (보컬 제거)</string>
+    <string name="karaoke_mode_on">노래방 모드 켜짐 · 보컬 제거(MR)</string>
+    <string name="karaoke_mode_off">노래방 모드 꺼짐</string>
 </resources>
