@@ -529,7 +529,7 @@ val windowsPortableAssemble by tasks.registering {
     group = "distribution"
     description = "Lays out a Windows-runnable folder: application jars, Windows natives, launcher."
     dependsOn(tasks.named("jar"))
-    val stage = windowsPortableDir.map { it.dir("Laya") }
+    val stage = windowsPortableDir.map { it.dir("Manychord") }
     val appJar = tasks.named<Jar>("jar").flatMap { it.archiveFile }
     val runtime = configurations.named("runtimeClasspath")
     val version = appVersion
@@ -562,15 +562,15 @@ val windowsPortableAssemble by tasks.registering {
             val name = if (group.isNullOrBlank()) artifact.file.name else "$group.${artifact.file.name}"
             artifact.file.copyTo(File(lib, name), overwrite = true)
         }
-        appJar.get().asFile.copyTo(File(lib, "laya-app.jar"), overwrite = true)
+        appJar.get().asFile.copyTo(File(lib, "manychord-app.jar"), overwrite = true)
 
         // `lib\*` rather than a spelled-out classpath: the wildcard is what keeps this working when
         // a dependency is added, and the JVM is what expands it.
-        File(target, "Laya.bat").writeText(
+        File(target, "Manychord.bat").writeText(
             buildString {
                 appendLine("@echo off")
                 appendLine("setlocal")
-                appendLine("rem Laya, portable. Needs a Java 21+ runtime on PATH or in JAVA_HOME.")
+                appendLine("rem Manychord, portable. Needs a Java 21+ runtime on PATH or in JAVA_HOME.")
                 appendLine("set \"HERE=%~dp0\"")
                 appendLine("set \"RUNNER=java\"")
                 appendLine("if defined JAVA_HOME set \"RUNNER=%JAVA_HOME%\\bin\\java\"")
@@ -593,8 +593,8 @@ val windowsPortableAssemble by tasks.registering {
             ZipFile(jar).use { zip -> zip.getEntry(entry) != null }
         }
         val problems = buildList {
-            if (!holds("com/music/laya/desktop/MainKt.class")) {
-                add("the Laya desktop entry point is missing")
+            if (!holds("com/music/manychord/desktop/MainKt.class")) {
+                add("the Manychord desktop entry point is missing")
             }
             if (!holds("androidx/compose/runtime/Composer.class")) {
                 add("the Compose runtime is missing")
@@ -630,12 +630,12 @@ val windowsPortable by tasks.registering(Zip::class) {
     description = "Zips the portable Windows folder for copying to a Windows machine."
     dependsOn(windowsPortableAssemble)
     from(windowsPortableDir)
-    archiveFileName.set("Laya-$appVersion-windows-portable.zip")
+    archiveFileName.set("Manychord-$appVersion-windows-portable.zip")
     destinationDirectory.set(layout.buildDirectory.dir("distributions"))
     doLast { logger.lifecycle("windowsPortable: ${archiveFile.get().asFile.absolutePath}") }
 }
 
-val composeMainClass = "com.music.laya.desktop.MainKt"
+val composeMainClass = "com.music.manychord.desktop.MainKt"
 
 compose.desktop {
     application {
@@ -675,11 +675,11 @@ compose.desktop {
                 TargetFormat.Deb,
                 TargetFormat.Rpm,
             )
-            packageName = "Laya"
+            packageName = "Manychord"
             packageVersion = nativePackageVersion
-            description = if (targetOs == "windows") "Laya" else "Aesthetic YouTube Music client"
-            vendor = "Laya contributors"
-            copyright = "Copyright © 2026 BitChord and Laya contributors"
+            description = if (targetOs == "windows") "Manychord" else "Aesthetic YouTube Music client"
+            vendor = "Manychord contributors"
+            copyright = "Copyright © 2026 Manychord contributors"
 
             modules(
                 "java.base",
@@ -707,17 +707,17 @@ compose.desktop {
 
             macOS {
                 iconFile.set(project.file("packaging/icons/AppIcon.icns"))
-                bundleID = "com.music.laya"
+                bundleID = "com.music.manychord"
                 appCategory = "public.app-category.music"
-                dockName = "Laya"
+                dockName = "Manychord"
                 infoPlist {
                     extraKeysRawXml = """
                         <key>NSRequiresAquaSystemAppearance</key>
                         <false/>
                         <key>NSMicrophoneUsageDescription</key>
-                        <string>Laya listens through the microphone when you search by voice or recognize a song.</string>
+                        <string>Manychord listens through the microphone when you search by voice or recognize a song.</string>
                         <key>NSSpeechRecognitionUsageDescription</key>
-                        <string>Laya turns what you say into a search for songs, artists, albums and playlists.</string>
+                        <string>Manychord turns what you say into a search for songs, artists, albums and playlists.</string>
                     """.trimIndent()
                 }
             }
@@ -733,7 +733,7 @@ compose.desktop {
             windows {
                 iconFile.set(project.file("packaging/icons/AppIcon.ico"))
                 upgradeUuid = "8cf8f381-55fe-4d99-9116-863b769e2de5"
-                menuGroup = "Laya"
+                menuGroup = "Manychord"
                 shortcut = true
                 dirChooser = false
                 perUserInstall = true

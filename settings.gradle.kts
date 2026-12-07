@@ -15,7 +15,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Laya"
+rootProject.name = "Manychord"
 include(":shared")
 include(":sharedUi")
 include(":desktopUi")

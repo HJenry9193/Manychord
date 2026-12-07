@@ -190,7 +190,7 @@
     <string name="switch_to_list_view">목록 보기로 전환</string>
     <string name="your_replay">나의 Replay</string>
     <string name="your_listening_experience">나만의 음악 감상</string>
-    <string name="default_replay_holder">Laya 사용자</string>
+    <string name="default_replay_holder">Manychord 사용자</string>
     <string name="member_since">가입일</string>
     <string name="import_spotify">Spotify 가져오기</string>
     <string name="import_spotify_subtitle">재생목록 링크에서 가져오기</string>
@@ -344,7 +344,7 @@
     <string name="download_wifi_only">Wi-Fi에서만 다운로드</string>
     <string name="downloads">다운로드</string>
     <string name="enable">활성화</string>
-    <string name="enable_high_performance_confirmation">Laya의 배터리 사용 설정이 제한 없음일 때만 활성화하세요. Android는 기기가 뜨겁거나 배터리가 부족하면 주사율을 제한할 수 있습니다.</string>
+    <string name="enable_high_performance_confirmation">Manychord의 배터리 사용 설정이 제한 없음일 때만 활성화하세요. Android는 기기가 뜨겁거나 배터리가 부족하면 주사율을 제한할 수 있습니다.</string>
     <string name="enable_high_performance_title">고성능 모드를 활성화할까요?</string>
     <string name="equalizer">이퀄라이저</string>
     <string name="equalizer_subtitle">음색, 7개 주파수 대역 및 밸런스</string>
@@ -363,7 +363,7 @@
     <string name="hide_volume_bar_subtitle">메인 플레이어에서 음량 슬라이더를 제거합니다</string>
     <string name="high">높음</string>
     <string name="high_performance_active">%1$d Hz 요청됨. Android에서 필요에 따라 낮출 수 있습니다.</string>
-    <string name="high_performance_battery_warning">먼저 Laya의 배터리 사용 설정을 제한 없음으로 변경하세요. 높은 주사율은 배터리, CPU 및 GPU 사용량을 늘리고 발열을 일으킬 수 있습니다.</string>
+    <string name="high_performance_battery_warning">먼저 Manychord의 배터리 사용 설정을 제한 없음으로 변경하세요. 높은 주사율은 배터리, CPU 및 GPU 사용량을 늘리고 발열을 일으킬 수 있습니다.</string>
     <string name="high_performance_before_enabling">활성화하기 전에</string>
     <string name="high_performance_mode">고성능 모드</string>
     <string name="high_performance_subtitle">전체 애니메이션 및 흐림 효과를 사용하고 높은 디스플레이 주사율을 요청합니다</string>
@@ -406,7 +406,7 @@
     <string name="onboarding_next">다음</string>
     <string name="onboarding_sign_in_google">Google로 로그인</string>
     <string name="onboarding_skip_sign_in">로그인 건너뛰기</string>
-    <string name="onboarding_title">Laya에서 수백만 곡을 스트리밍하세요</string>
+    <string name="onboarding_title">Manychord에서 수백만 곡을 스트리밍하세요</string>
     <string name="open_battery_settings">배터리 설정 열기</string>
     <string name="output_precision">출력 정밀도</string>
     <string name="performance">성능</string>
@@ -469,7 +469,7 @@
     <string name="translation_language_subtitle">앱 언어를 따름</string>
     <string name="use_all_audio_folders">모든 오디오 폴더 사용</string>
     <string name="use_all_audio_folders_subtitle">폴더 제한을 해제하고 기기 전체에서 음악을 검색합니다</string>
-    <string name="wear_os_section">Wear OS용 Laya</string>
+    <string name="wear_os_section">Wear OS용 Manychord</string>
     <string name="wifi">Wi-Fi</string>
     <string name="work_out_genres">장르 분석</string>
     <string name="your_data">내 데이터</string>
@@ -520,14 +520,14 @@
     <string name="equalizer_dynamic">다이내믹</string>
     <string name="equalizer_focused">집중 범위</string>
     <string name="equalizer_focused_footer">왼쪽은 따뜻한 음색, 오른쪽은 밝은 음색입니다. 아래로 움직이면 중음이 줄고 위로 움직이면 강조됩니다. 좁은 주파수 범위를 조절해 주변 대역에 미치는 영향을 줄입니다.</string>
-    <string name="equalizer_footer">시스템으로 전달되기 전에 Laya 내부에서 음색을 조절합니다.</string>
+    <string name="equalizer_footer">시스템으로 전달되기 전에 Manychord 내부에서 음색을 조절합니다.</string>
     <string name="equalizer_manual">수동</string>
     <string name="equalizer_preset">프리셋</string>
     <string name="equalizer_reset">모든 대역 초기화</string>
     <string name="equalizer_tilt">틸트</string>
     <string name="equalizer_tone">음색</string>
     <string name="system_equalizer">시스템 이퀄라이저</string>
-    <string name="system_equalizer_footer">Laya 이퀄라이저 이후 전체 오디오 세션에 적용됩니다. 둘 다 사용하면 두 효과가 모두 적용됩니다.</string>
+    <string name="system_equalizer_footer">Manychord 이퀄라이저 이후 전체 오디오 세션에 적용됩니다. 둘 다 사용하면 두 효과가 모두 적용됩니다.</string>
     <string name="system_equalizer_subtitle">기기 자체의 이퀄라이저</string>
     <string name="scrobbling">감상 기록 연동</string>
     <string name="scrobbling_footer">Last.fm 및 ListenBrainz에 음악 감상 기록을 전송합니다.</string>
@@ -591,11 +591,11 @@
     <string name="source_setup_required">탭하여 설정 완료</string>
     <string name="source_downloads_off">스트리밍 전용</string>
     <string name="source_unreachable">현재 연결할 수 없음 · %1$s</string>
-    <string name="source_unrecognised">Laya에서 해당 링크의 유형을 확인할 수 없습니다</string>
+    <string name="source_unrecognised">Manychord에서 해당 링크의 유형을 확인할 수 없습니다</string>
     <string name="source_already_added">이미 %1$s(으)로 추가됨</string>
     <string name="add_addon">애드온 추가</string>
-    <string name="add_addon_detail">직접 운영하거나 링크를 받은 애드온 서버를 Laya에 연결합니다</string>
-    <string name="addon_url_description">애드온의 기본 URL 또는 manifest.json 주소를 붙여 넣으세요. Laya는 검색 및 스트리밍 가능 항목을 확인한 후 HTTP로 곡을 요청합니다.</string>
+    <string name="add_addon_detail">직접 운영하거나 링크를 받은 애드온 서버를 Manychord에 연결합니다</string>
+    <string name="addon_url_description">애드온의 기본 URL 또는 manifest.json 주소를 붙여 넣으세요. Manychord는 검색 및 스트리밍 가능 항목을 확인한 후 HTTP로 곡을 요청합니다.</string>
     <string name="always_on">항상 켬</string>
     <string name="remove_source">이 소스 삭제</string>
     <string name="test">테스트</string>
@@ -647,7 +647,7 @@
     <string name="listen_together_not_now">나중에</string>
     <string name="listen_together_nothing_playing">아직 재생 중인 곡이 없습니다</string>
     <string name="listen_together_now_playing">지금 재생 중</string>
-    <string name="listen_together_official_server_dialog_message">이 파티는 Laya 공식 서버에서 운영됩니다.\n\n공식 서버로 다시 변경하고 %1$s 파티에 참여할까요?</string>
+    <string name="listen_together_official_server_dialog_message">이 파티는 Manychord 공식 서버에서 운영됩니다.\n\n공식 서버로 다시 변경하고 %1$s 파티에 참여할까요?</string>
     <string name="listen_together_official_server_dialog_title">공식 서버로 변경할까요?</string>
     <string name="listen_together_party_size">파티 인원</string>
     <string name="listen_together_party_size_subtitle">2~10명 선택</string>
@@ -665,7 +665,7 @@
     <string name="listen_together_server_online_fallback">온라인 (기본 서버 대체) · %1$d ms</string>
     <string name="listen_together_server_unknown">탭하여 확인</string>
     <string name="listen_together_share_link">링크 공유</string>
-    <string name="listen_together_share_text">Laya에서 나와 함께 음악을 들어요 — 파티 코드 %1$s</string>
+    <string name="listen_together_share_text">Manychord에서 나와 함께 음악을 들어요 — 파티 코드 %1$s</string>
     <string name="listen_together_sign_in_footer">함께 듣기는 참가자 확인을 위해 계정이 필요합니다.</string>
     <string name="listen_together_status_all_offline">사용자 지정 서버와 기본 서버 모두 오프라인입니다</string>
     <string name="listen_together_status_custom_fallback">사용자 지정 서버 연결 실패 · 기본 서버 사용 중 (%1$d ms)</string>
@@ -677,7 +677,7 @@
     <string name="biggest_day_note">가장 많이 들은 날은 %1$s이며, 감상 시간은 %2$s입니다.</string>
     <string name="close_replay">Replay 닫기</string>
     <string name="couldnt_draw_picture">이미지를 만들 수 없습니다</string>
-    <string name="counted_on_device_with_laya">이 기기에서 Laya로 집계됨</string>
+    <string name="counted_on_device_with_laya">이 기기에서 Manychord로 집계됨</string>
     <string name="different_albums">서로 다른 앨범</string>
     <string name="genres_pending">감상 기록이 쌓이면 장르가 표시됩니다</string>
     <string name="hour_am">오전 %1$d시</string>
@@ -706,7 +706,7 @@
     <string name="replay_artist_focus">한 아티스트</string>
     <string name="replay_artist_start">이번 달 내내, </string>
     <string name="replay_artist_start_week">이번 주에는, </string>
-    <string name="replay_empty_description">음악을 조금 더 들어 보세요. Laya가 감상 기록으로 Replay를 만들어 드립니다.</string>
+    <string name="replay_empty_description">음악을 조금 더 들어 보세요. Manychord가 감상 기록으로 Replay를 만들어 드립니다.</string>
     <string name="replay_genre_end"> 장르가 나만의 음악을 채웠어요.</string>
     <string name="replay_genre_focus">나의 장르</string>
     <string name="replay_genre_start">함께, </string>
@@ -765,7 +765,7 @@
     <string name="video_scale_fill">화면 채우기</string>
     <string name="video_skip_seconds">%1$d초</string>
     <string name="independent_volume">앱 내 음량</string>
-    <string name="independent_volume_subtitle">기기의 미디어 음량은 변경하지 않고 그 범위 안에서 Laya의 음량만 조절합니다</string>
+    <string name="independent_volume_subtitle">기기의 미디어 음량은 변경하지 않고 그 범위 안에서 Manychord의 음량만 조절합니다</string>
     <string name="recognize_title">음악 인식</string>
     <string name="recognize_tap_to_listen">탭하여 주변에서 재생 중인 음악을 찾아보세요</string>
     <string name="recognize_listening">듣는 중…</string>
@@ -777,9 +777,9 @@
     <string name="recognize_error_service">인식 서비스가 응답하지 않습니다. 나중에 다시 시도하세요.</string>
     <string name="recognize_try_again">다시 시도</string>
     <string name="recognize_cancel">취소</string>
-    <string name="recognize_play">Laya에서 재생</string>
-    <string name="recognize_finding">Laya에서 검색 중…</string>
-    <string name="recognize_not_on_laya">Laya의 음원 소스에서 이 곡을 찾을 수 없습니다.</string>
+    <string name="recognize_play">Manychord에서 재생</string>
+    <string name="recognize_finding">Manychord에서 검색 중…</string>
+    <string name="recognize_not_on_laya">Manychord의 음원 소스에서 이 곡을 찾을 수 없습니다.</string>
     <string name="recognize_history">인식한 곡</string>
     <string name="recognize_history_clear">지우기</string>
     <string name="recognize_remove">삭제</string>
@@ -788,9 +788,9 @@
     <string name="recognize_hours_ago">%1$d시간 전</string>
     <string name="recognize_days_ago">%1$d일 전</string>
     <string name="recognize_shortcut_qs">빠른 설정에 음악 인식 추가</string>
-    <string name="recognize_shortcut_cc">제어 센터에 Laya 추가</string>
+    <string name="recognize_shortcut_cc">제어 센터에 Manychord 추가</string>
     <string name="recognize_shortcut_try">지금 사용해 보기</string>
-    <string name="recognize_shortcut_steps">제어 센터를 열고 왼쪽 상단의 +를 탭한 후 제어 항목 추가에서 Laya를 검색하세요.</string>
+    <string name="recognize_shortcut_steps">제어 센터를 열고 왼쪽 상단의 +를 탭한 후 제어 항목 추가에서 Manychord를 검색하세요.</string>
     <string name="recognize_shortcut_ok">확인</string>
     <string name="recognize_shortcut_close">닫기</string>
     <string name="lossless_verified">인증됨</string>
@@ -798,7 +798,7 @@
     <string name="lossless_verify_title">%1$s 인증</string>
     <string name="lossless_verify_failed">인증 실패</string>
     <string name="lossless_verify_unreachable">인증 서비스에 연결할 수 없습니다</string>
-    <string name="lossless_verify_proxy_unavailable">인증 브라우저를 설정한 프록시에 연결하지 못했습니다. 연결 설정을 확인하고 Laya를 다시 열어 주세요.</string>
+    <string name="lossless_verify_proxy_unavailable">인증 브라우저를 설정한 프록시에 연결하지 못했습니다. 연결 설정을 확인하고 Manychord를 다시 열어 주세요.</string>
     <string name="lossless_verify_expired_notice">%1$s 인증이 만료되었습니다. 무손실 재생을 유지하려면 음원 소스에서 다시 활성화하세요.</string>
     <string name="lossless_verify_expired">인증 만료 · 다시 활성화</string>
     <string name="lossless_verify_rejected">인증 거절 · 다시 활성화</string>

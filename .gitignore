@@ -66,3 +66,6 @@ iosApp/Vendor/*
 graphify-out/
 
 /WireGuard/build/
+
+# Reference examples (never committed)
+.example/

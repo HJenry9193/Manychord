@@ -160,7 +160,7 @@
 
     </LinearLayout>
 
-    <!-- The Laya mark, top right, as Spotify's widget carries its own. Opens the app. -->
+    <!-- The Manychord mark, top right, as Spotify's widget carries its own. Opens the app. -->
     <ImageView
         android:id="@+id/widget_logo"
         android:layout_width="14dp"

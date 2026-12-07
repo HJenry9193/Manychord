@@ -70,12 +70,12 @@ val betaSuffix = rootProject.extra["layaBetaSuffix"] as String
 android {
     // lintVital (run on every release build) prints Kotlin-metadata errors: AGP 8.10 lint embeds Kotlin 2.1. Full `lint` still runs on demand.
     lint { checkReleaseBuilds = false }
-    namespace = "com.music.laya"
+    namespace = "com.music.manychord"
     // InnerTubeX's AAR requires compiling against 37; targetSdk (runtime behaviour) stays 36.
     ndkVersion = "28.2.13676358"
     compileSdk = 37
     defaultConfig {
-        applicationId = "com.music.laya"
+        applicationId = "com.music.manychord"
         // 26 keeps reach wide; real-time blur (RenderEffect) kicks in on API 31+,
         // Haze falls back to a translucent scrim below that.
         minSdk = 26
@@ -137,8 +137,8 @@ android {
     productFlavors {
         create("dev") {
             dimension = "env"
-            applicationId = "com.dev.laya"
-            resValue("string", "app_name", "Laya Dev")
+            applicationId = "com.dev.manychord"
+            resValue("string", "app_name", "Manychord Dev")
         }
         create("prod") {
             dimension = "env"
@@ -325,6 +325,8 @@ dependencies {
     // progressive, and the extractors try to sniff XML as audio
     // (ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED). See withResolvedStreamType.
     implementation("androidx.media3:media3-exoplayer-dash:1.11.0")
+    implementation("androidx.media3:media3-transformer:1.11.0")
+    implementation("androidx.media3:media3-effect:1.11.0")
     // FFmpeg audio decoding for what the phone has no decoder of its own for:
     // ALAC on every phone, and AC-4, E-AC-3 / AC-3 (Dolby Atmos music),
     // TrueHD and DTS on phones without Dolby or DTS licensed in. Added as the
@@ -353,7 +355,7 @@ dependencies {
     // a camera scanner and an Activity with it, and nothing here reads a code —
     // a party is joined by tapping somebody else's link or typing six
     // characters. This produces the bit matrix; the drawing is ours, in
-    // [com.music.laya.ui.components.QrCode], so the result is styled like
+    // [com.music.manychord.ui.components.QrCode], so the result is styled like
     // the rest of the app rather than a stock black-and-white bitmap.
     implementation("com.google.zxing:core:3.5.3")
 
@@ -419,12 +421,12 @@ dependencies {
     // The framework and the router only. media3-cast is left out on purpose:
     // its CastPlayer hands the receiver whatever URI a MediaItem carries, and
     // ours are `laya://` addresses that only the service's resolver can
-    // turn into a real stream — see [com.music.laya.playback.cast.CastPlayback].
+    // turn into a real stream — see [com.music.manychord.playback.cast.CastPlayback].
     implementation("com.google.android.gms:play-services-cast-framework:22.2.0")
     implementation("androidx.mediarouter:mediarouter:1.8.1")
 
     // ---- The watch app (wearos/): Data Layer state out, commands in ----
-    // See com.music.laya.wear.WearBridge. Rides on the Play services base
+    // See com.music.manychord.wear.WearBridge. Rides on the Play services base
     // the Cast framework already brings, so it adds very little.
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
     // Opens the watch app after an update, so its install prompt is on screen.
@@ -479,10 +481,10 @@ val verifyDevInstall = tasks.register("verifyDevInstall") {
             .drop(1)
             .mapNotNull { line -> line.split('\t').takeIf { it.size == 2 && it[1] == "device" }?.get(0) }
         serials.forEach { serial ->
-            logger.lifecycle("verifyDevInstall: compiling com.dev.laya on $serial")
+            logger.lifecycle("verifyDevInstall: compiling com.dev.manychord on $serial")
             ProcessBuilder(
                 adbPath, "-s", serial, "shell", "cmd", "package", "compile",
-                "-m", "verify", "-f", "com.dev.laya",
+                "-m", "verify", "-f", "com.dev.manychord",
             ).inheritIO().start().waitFor()
         }
     }
