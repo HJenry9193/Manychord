@@ -42,7 +42,7 @@ typedef void (*laya_notify_callback)(int32_t action);
 
 namespace {
 
-const wchar_t* const kAumid = L"Laya.Desktop";
+const wchar_t* const kAumid = L"Manychord.Desktop";
 
 std::mutex lock;
 laya_notify_callback callback = nullptr;
@@ -120,7 +120,7 @@ struct ActivatedHandler : ActivatedEvent {
 bool stampShortcut() {
     wchar_t programs[MAX_PATH];
     if (FAILED(SHGetFolderPathW(nullptr, CSIDL_PROGRAMS, nullptr, 0, programs))) return false;
-    std::wstring path = std::wstring(programs) + L"\\Laya\\Laya.lnk";
+    std::wstring path = std::wstring(programs) + L"\\Manychord\\Manychord.lnk";
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
 
     ComPtr<IShellLinkW> link;

@@ -76,9 +76,6 @@
     <uses-feature
         android:name="android.hardware.camera.autofocus"
         android:required="false" />
-    <uses-feature
-        android:name="android.hardware.microphone"
-        android:required="false" />
 
     <application
         android:name=".LayaApplication"
@@ -93,7 +90,7 @@
         android:localeConfig="@xml/locales_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Laya"
+        android:theme="@style/Theme.Manychord"
         tools:targetApi="34">
 
         <!--
@@ -113,7 +110,7 @@
             android:exported="false"
             tools:node="merge">
             <meta-data
-                android:name="com.music.laya.data.TvStartup"
+                android:name="com.music.manychord.data.TvStartup"
                 android:value="androidx.startup" />
         </provider>
         <service
@@ -262,9 +259,9 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="laya"
-                    android:host="party" />
+                <data android:scheme="manychord" />
+                <data android:scheme="laya" />
+                <data android:host="party" />
             </intent-filter>
 
             <!--
@@ -294,7 +291,7 @@
             android:label="@string/app_name"
             android:launchMode="singleTask"
             android:screenOrientation="landscape"
-            android:theme="@style/Theme.Laya.Tv" />
+            android:theme="@style/Theme.Manychord.Tv" />
 
         <service
             android:name=".playback.PlaybackService"
@@ -401,19 +398,23 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <receiver
+            android:name=".data.sources.LosslessReminderReceiver"
+            android:exported="false" />
+
         <!-- Where the Cast framework asks how this app wants to cast. -->
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
-            android:value="com.music.laya.playback.cast.CastOptionsProvider" />
+            android:value="com.music.manychord.playback.cast.CastOptionsProvider" />
 
         <!-- Music recognition (app/.../recognition/Recognition.kt): the invisible activity that asks
              for the microphone, and the service that listens. No tile on TV. -->
         <service
-            android:name="com.music.laya.recognition.RecognitionService"
+            android:name="com.music.manychord.recognition.RecognitionService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
         <activity
-            android:name="com.music.laya.recognition.RecognizeActivity"
+            android:name="com.music.manychord.recognition.RecognizeActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=""

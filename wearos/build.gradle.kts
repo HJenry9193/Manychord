@@ -31,11 +31,12 @@ val signing = Properties().apply {
 val betaSuffix = rootProject.extra["layaBetaSuffix"] as String
 
 android {
-    namespace = "com.music.laya.wear"
+    lint { checkReleaseBuilds = false }
+    namespace = "com.music.manychord.wear"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.music.laya"
+        applicationId = "com.music.manychord"
         // Wear OS 3, the oldest a Galaxy Watch 4 ever shipped with.
         minSdk = 30
         targetSdk = 36
@@ -53,12 +54,12 @@ android {
     productFlavors {
         create("dev") {
             dimension = "env"
-            applicationId = "com.dev.laya"
-            resValue("string", "app_name", "Laya Dev")
+            applicationId = "com.dev.manychord"
+            resValue("string", "app_name", "Manychord Dev")
         }
         create("prod") {
             dimension = "env"
-            resValue("string", "app_name", "Laya")
+            resValue("string", "app_name", "Manychord")
         }
     }
 

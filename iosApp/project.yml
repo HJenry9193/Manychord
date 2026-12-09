@@ -85,7 +85,7 @@ targets:
               export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
             fi
           fi
-          ./gradlew :sharedUi:embedAndSignAppleFrameworkForXcode
+          ./gradlew :sharedUi:embedAndSignAppleFrameworkForXcode --no-daemon
 
   # The home-screen widgets (Android's four), WidgetKit. iOS 17: interactive buttons start there.
   LayaWidgets:

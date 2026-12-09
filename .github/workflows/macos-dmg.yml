@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   build-dmg:
-    runs-on: macos-15
+    runs-on: macos-26
     env:
       LISTEN_TOGETHER_SERVER: ${{ secrets.LISTEN_TOGETHER_SERVER }}
       SIGNATURE_API_URL: ${{ secrets.SIGNATURE_API_URL }}
@@ -50,6 +50,6 @@ jobs:
     - name: Upload DMG Artifact
       uses: actions/upload-artifact@v4
       with:
-        name: laya-macos-arm64-dmg
+        name: manychord-macos-arm64-dmg
         path: desktopApp/build/compose/binaries/main/dmg/*.dmg
         if-no-files-found: error

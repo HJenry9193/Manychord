@@ -6,6 +6,6 @@
       signing key ever sees it, so dev pairs with dev and prod with prod.
     -->
     <string-array name="android_wear_capabilities" translatable="false">
-        <item>Manychord_phone</item>
+        <item>laya_phone</item>
     </string-array>
 </resources>
