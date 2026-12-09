@@ -22,7 +22,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Tune
+import kotlin.math.roundToInt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -85,6 +88,8 @@ fun SourcesPage(
     val wifiQuality by AppSettings.audioQualityWifi.collectAsStateWithLifecycle()
     val cellularQuality by AppSettings.audioQualityCellular.collectAsStateWithLifecycle()
     val metered by AppSettings.meteredConnection.collectAsStateWithLifecycle()
+    val youtubePremiumAudio by AppSettings.youtubePremiumAudio.collectAsStateWithLifecycle()
+    val upgradeSlackSeconds by AppSettings.upgradeLengthSlackSeconds.collectAsStateWithLifecycle()
     val health = remember { mutableStateMapOf<String, SourceHealth>() }
     var editing by remember { mutableStateOf<SourceConfig?>(null) }
 
@@ -227,6 +232,43 @@ fun SourcesPage(
                 subtitle = stringResource(Res.string.add_addon_detail),
                 onClick = { editing = SourceConfig(kind = SourceKind.ADDON) },
                 trailing = {},
+            )
+        }
+        SettingsGroup(
+            header = "YouTube",
+            footer = stringResource(Res.string.youtube_premium_audio_footer),
+        ) {
+            SettingsRow(
+                icon = Icons.Rounded.HighQuality,
+                title = stringResource(Res.string.youtube_premium_audio),
+                subtitle = stringResource(Res.string.youtube_premium_audio_subtitle),
+                trailing = {
+                    Switch(
+                        checked = youtubePremiumAudio,
+                        onCheckedChange = AppSettings::setYoutubePremiumAudio,
+                        colors = SwitchDefaults.colors(
+                            checkedTrackColor = MaterialTheme.colorScheme.primary,
+                            checkedBorderColor = MaterialTheme.colorScheme.primary,
+                        ),
+                    )
+                },
+                onClick = { AppSettings.setYoutubePremiumAudio(!youtubePremiumAudio) },
+            )
+        }
+        SettingsGroup(
+            header = stringResource(Res.string.source_matching),
+            footer = stringResource(Res.string.upgrade_length_slack_footer),
+        ) {
+            SliderRow(
+                icon = Icons.Rounded.Tune,
+                title = stringResource(Res.string.upgrade_length_slack),
+                subtitle = stringResource(Res.string.upgrade_length_slack_subtitle),
+                value = stringResource(Res.string.seconds_short, upgradeSlackSeconds),
+                sliderValue = upgradeSlackSeconds.toFloat(),
+                onSliderValue = { AppSettings.setUpgradeLengthSlackSeconds(it.roundToInt()) },
+                valueRange = AppSettings.MIN_UPGRADE_LENGTH_SLACK_SECONDS.toFloat()..
+                    AppSettings.MAX_UPGRADE_LENGTH_SLACK_SECONDS.toFloat(),
+                steps = AppSettings.MAX_UPGRADE_LENGTH_SLACK_SECONDS - AppSettings.MIN_UPGRADE_LENGTH_SLACK_SECONDS - 1,
             )
         }
         Spacer(Modifier.height(32.dp))

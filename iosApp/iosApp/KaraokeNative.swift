@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreMedia
 import Foundation
 import LayaKit
 import OnnxRuntimeBindings
@@ -13,9 +14,23 @@ final class KaraokeNativeImpl: NSObject, KaraokeNative {
         }
     }
 
-    func openPcm(url: String, headers: [String: String], mimeType: String, contentLength: Int64, chunkBytes: Int64) -> KaraokePcmSource? {
+    func openPcm(
+        url: String,
+        headers: [String: String],
+        mimeType: String,
+        contentLength: Int64,
+        chunkBytes: Int64,
+        sampleRate: Int32
+    ) -> KaraokePcmSource? {
         guard let source = URL(string: url) else { return nil }
-        return PcmReader(source: source, headers: headers, mimeType: mimeType, contentLength: contentLength, chunkBytes: chunkBytes)
+        return PcmReader(
+            source: source,
+            headers: headers,
+            mimeType: mimeType,
+            contentLength: contentLength,
+            chunkBytes: chunkBytes,
+            rate: Double(sampleRate)
+        )
     }
 }
 
@@ -69,7 +84,8 @@ private final class OrtModelRun: NSObject, KaraokeModelRun {
     }
 }
 
-/// AVAssetReader over the same chunked stream the player reads, as 44.1 kHz interleaved stereo float.
+/// AVAssetReader over the same chunked stream the player reads, as interleaved stereo float.
+/// Passing `rate <= 0` resolves the track's native sample rate so KaraokeStems matches EqualizerTap.
 final class PcmReader: NSObject, KaraokePcmSource {
     private let rate: Double
     private let channels: Int
@@ -80,23 +96,56 @@ final class PcmReader: NSObject, KaraokePcmSource {
     private var pending: [Float] = []
     private var pendingPos = 0
 
+    let sampleRate: Int32
     let durationFrames: Int64
 
-    init?(source: URL, headers: [String: String], mimeType: String, contentLength: Int64, chunkBytes: Int64, rate: Double = 44_100, channels: Int = 2) {
-        self.rate = rate
+    init?(
+        source: URL,
+        headers: [String: String],
+        mimeType: String,
+        contentLength: Int64,
+        chunkBytes: Int64,
+        rate: Double = 44_100,
+        channels: Int = 2
+    ) {
         self.channels = channels
+        let precise = source.isFileURL || StreamCache.shared.isCompleteFlac(source)
+        let assetOptions: [String: Any]? = precise ? [AVURLAssetPreferPreciseDurationAndTimingKey: true] : nil
+        let loadedAsset: AVURLAsset
         if source.isFileURL {
-            asset = AVURLAsset(url: source)
+            loadedAsset = AVURLAsset(url: source, options: assetOptions)
             loader = nil
         } else {
-            let l = ChunkedResourceLoader(source: source, headers: headers, mimeType: mimeType,
-                                          knownLength: contentLength > 0 ? contentLength : nil, chunkBytes: max(64 * 1024, chunkBytes))
-            asset = AVURLAsset(url: l.proxyURL)
-            asset?.resourceLoader.setDelegate(l, queue: l.queue)
+            let l = ChunkedResourceLoader(
+                source: source,
+                headers: headers,
+                mimeType: mimeType,
+                knownLength: contentLength > 0 ? contentLength : nil,
+                chunkBytes: max(64 * 1024, chunkBytes)
+            )
+            loadedAsset = AVURLAsset(url: l.proxyURL, options: assetOptions)
+            loadedAsset.resourceLoader.setDelegate(l, queue: l.queue)
             loader = l
         }
-        let seconds = asset?.duration.seconds ?? .nan
-        durationFrames = seconds.isFinite ? Int64(seconds * rate) : -1
+        asset = loadedAsset
+
+        let detectedRate: Double = {
+            if rate > 0 { return rate }
+            if let track = loadedAsset.tracks(withMediaType: .audio).first {
+                for desc in track.formatDescriptions {
+                    let fmt = desc as! CMAudioFormatDescription
+                    if let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(fmt)?.pointee,
+                       asbd.mSampleRate >= 8_000, asbd.mSampleRate <= 384_000 {
+                        return asbd.mSampleRate
+                    }
+                }
+            }
+            return 44_100
+        }()
+        self.rate = detectedRate
+        self.sampleRate = Int32(detectedRate.rounded())
+        let seconds = loadedAsset.duration.seconds
+        durationFrames = seconds.isFinite ? Int64(seconds * detectedRate) : -1
         super.init()
         if !start(at: 0) { close(); return nil }
     }
@@ -123,7 +172,13 @@ final class PcmReader: NSObject, KaraokePcmSource {
         o.alwaysCopiesSampleData = false
         guard r.canAdd(o) else { return false }
         r.add(o)
-        if frame > 0 { r.timeRange = CMTimeRange(start: CMTime(seconds: Double(frame) / rate, preferredTimescale: 44_100), duration: .positiveInfinity) }
+        if frame > 0 {
+            let timescale = CMTimeScale(max(8_000, Int(rate.rounded())))
+            r.timeRange = CMTimeRange(
+                start: CMTime(seconds: Double(frame) / rate, preferredTimescale: timescale),
+                duration: .positiveInfinity
+            )
+        }
         guard r.startReading() else { return false }
         reader = r
         output = o
@@ -144,12 +199,21 @@ final class PcmReader: NSObject, KaraokePcmSource {
             let old = pending.count - pendingPos
             pending = Array(pending[pendingPos...]) + [Float](repeating: 0, count: floats)
             pendingPos = 0
-            pending.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: floats * MemoryLayout<Float>.size, destination: $0.baseAddress! + old * MemoryLayout<Float>.size) }
+            pending.withUnsafeMutableBytes {
+                _ = CMBlockBufferCopyDataBytes(
+                    block,
+                    atOffset: 0,
+                    dataLength: floats * MemoryLayout<Float>.size,
+                    destination: $0.baseAddress! + old * MemoryLayout<Float>.size
+                )
+            }
         }
         let have = pending.count - pendingPos
         if have == 0 { return reader?.status == .failed ? -1 : 0 }
         let n = min(have, want) / channels * channels
-        pending.withUnsafeBufferPointer { destination.copyMemory(from: $0.baseAddress! + pendingPos, byteCount: n * MemoryLayout<Float>.size) }
+        pending.withUnsafeBufferPointer {
+            destination.copyMemory(from: $0.baseAddress! + pendingPos, byteCount: n * MemoryLayout<Float>.size)
+        }
         pendingPos += n
         return Int32(n / channels)
     }

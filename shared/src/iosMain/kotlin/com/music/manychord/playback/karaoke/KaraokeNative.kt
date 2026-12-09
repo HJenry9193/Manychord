@@ -16,8 +16,18 @@ interface KaraokeNative {
     /** The ONNX model at [path], or null when it won't load. */
     fun openModel(path: String, threads: Int): KaraokeModelRun?
 
-    /** A forward decode of [url] to 44.1 kHz interleaved stereo float, or null when it can't be opened. */
-    fun openPcm(url: String, headers: Map<String, String>, mimeType: String, contentLength: Long, chunkBytes: Long): KaraokePcmSource?
+    /**
+     * A forward decode of [url] to interleaved stereo float, or null when it can't be opened.
+     * Pass [sampleRate] <= 0 to decode at the track's native sample rate (matching EqualizerTap).
+     */
+    fun openPcm(
+        url: String,
+        headers: Map<String, String>,
+        mimeType: String,
+        contentLength: Long,
+        chunkBytes: Long,
+        sampleRate: Int,
+    ): KaraokePcmSource?
 }
 
 @OptIn(ExperimentalForeignApi::class)
@@ -29,6 +39,7 @@ interface KaraokeModelRun {
 
 @OptIn(ExperimentalForeignApi::class)
 interface KaraokePcmSource {
+    val sampleRate: Int
     val durationFrames: Long
 
     /** Up to [maxFrames] interleaved stereo frames into [into]; 0 at the end, -1 on failure. */
@@ -46,8 +57,8 @@ object IosKaraoke {
 /** [KaraokeStems]' view of a [KaraokePcmSource]. */
 @OptIn(ExperimentalForeignApi::class)
 class IosPcmStream(private val source: KaraokePcmSource) : PcmStream {
-    override val sampleRate = 44_100
-    override val durationFrames = source.durationFrames
+    override val sampleRate: Int = source.sampleRate.takeIf { it > 0 } ?: 44_100
+    override val durationFrames: Long = source.durationFrames
     private val block = FloatArray(BLOCK * 2)
 
     override fun next(): Array<FloatArray>? {

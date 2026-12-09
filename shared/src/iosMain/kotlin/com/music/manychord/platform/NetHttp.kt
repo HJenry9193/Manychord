@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package com.music.manychord.platform
 
 import io.ktor.client.HttpClient
@@ -17,27 +19,59 @@ import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import platform.Foundation.NSURLSessionConfiguration
 
 actual object NetHttp {
+    private const val DEFAULT_CONNECT_TIMEOUT_MS = 20_000L
+    private const val DEFAULT_CALL_TIMEOUT_MS = 30_000L
+
     private val client by lazy {
         HttpClient(Darwin) {
             expectSuccess = false
             followRedirects = true
-            install(HttpTimeout)
+            install(HttpTimeout) {
+                connectTimeoutMillis = DEFAULT_CONNECT_TIMEOUT_MS
+                requestTimeoutMillis = DEFAULT_CALL_TIMEOUT_MS
+                socketTimeoutMillis = DEFAULT_CALL_TIMEOUT_MS
+            }
+        }
+    }
+
+    /**
+     * Dedicated client whose session configuration carries `"X-Manychord-Bypass-WireGuard" = "1"`,
+     * telling `YTMUWGCore.m` to skip the in-app WireGuard SOCKS5 tunnel while still honoring
+     * fail-closed and explicit external HTTP/HTTPS/SOCKS5 proxies.
+     */
+    private val directWireGuardBypassClient by lazy {
+        HttpClient(Darwin) {
+            expectSuccess = false
+            followRedirects = true
+            engine {
+                configureSession {
+                    HTTPAdditionalHeaders = mapOf("X-Manychord-Bypass-WireGuard" to "1")
+                }
+            }
+            install(HttpTimeout) {
+                connectTimeoutMillis = DEFAULT_CONNECT_TIMEOUT_MS
+                requestTimeoutMillis = DEFAULT_CALL_TIMEOUT_MS
+                socketTimeoutMillis = DEFAULT_CALL_TIMEOUT_MS
+            }
         }
     }
 
     actual fun execute(request: HttpRequest): HttpResponse = try {
         runBlocking {
-            val r = client.request(request.url) {
+            val activeClient = if (request.bypassProxy) directWireGuardBypassClient else client
+            val r = activeClient.request(request.url) {
                 method = HttpMethod.parse(request.method)
                 request.headers.forEach { (k, v) -> header(k, v) }
                 request.contentType?.let { contentType(ContentType.parse(it)) }
                 request.body?.let { setBody(it) }
                     ?: if (request.method in setOf("POST", "PUT", "PATCH")) setBody(ByteArray(0)) else Unit
                 timeout {
-                    request.callTimeoutMs?.let { requestTimeoutMillis = it }
-                    request.connectTimeoutMs?.let { connectTimeoutMillis = it }
+                    connectTimeoutMillis = request.connectTimeoutMs ?: DEFAULT_CONNECT_TIMEOUT_MS
+                    requestTimeoutMillis = request.callTimeoutMs ?: DEFAULT_CALL_TIMEOUT_MS
+                    socketTimeoutMillis = request.callTimeoutMs ?: DEFAULT_CALL_TIMEOUT_MS
                 }
             }
             HttpResponse(r.status.value, r.headers.entries().associate { it.key to it.value }, r.bodyAsBytes(), r.call.request.url.toString())

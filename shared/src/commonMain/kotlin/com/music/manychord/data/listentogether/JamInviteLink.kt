@@ -17,7 +17,8 @@ object JamInviteLink {
     const val ORIGIN = "https://together.layalisten.dpdns.org"
 
     private const val HOST = "together.layalisten.dpdns.org"
-    private const val CUSTOM_SCHEME = "laya"
+    private const val CUSTOM_SCHEME = "manychord"
+    private const val LEGACY_CUSTOM_SCHEME = "laya"
     private const val CUSTOM_HOST = "party"
 
     private val _pending = MutableStateFlow<ParsedJamInvite?>(null)
@@ -48,8 +49,8 @@ object JamInviteLink {
         val query = uri.rawQuery
         val server = extractQueryParam(query, "server")?.let { sanitizeServerUrl(it) }
 
-        // 1. Custom scheme: laya://party/<CODE> or laya://party?code=<CODE>
-        if (scheme == CUSTOM_SCHEME && host == CUSTOM_HOST) {
+        // 1. Custom scheme: manychord://party/<CODE> or laya://party/<CODE>
+        if ((scheme == CUSTOM_SCHEME || scheme == LEGACY_CUSTOM_SCHEME) && host == CUSTOM_HOST) {
             val pathPart = uri.path.trim('/').takeIf { it.isNotBlank() }
             val candidate = pathPart ?: extractQueryParam(query, "code") ?: return null
             val code = cleanCode(candidate) ?: return null
@@ -80,9 +81,9 @@ object JamInviteLink {
         val base = customServer?.trim()?.trimEnd('/')
         return if (!base.isNullOrBlank()) {
             val encoded = base.encodeURLParameter(spaceToPlus = true)
-            "laya://party/$normalizedCode?server=$encoded"
+            "$CUSTOM_SCHEME://party/$normalizedCode?server=$encoded"
         } else {
-            "laya://party/$normalizedCode"
+            "$CUSTOM_SCHEME://party/$normalizedCode"
         }
     }
 

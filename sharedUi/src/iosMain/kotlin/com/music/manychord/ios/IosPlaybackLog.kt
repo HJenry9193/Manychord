@@ -10,7 +10,7 @@ import platform.UIKit.UIDevice
 
 internal class IosPlaybackLog(private val engine: AudioEngine) {
     companion object {
-        val enabled = NSBundle.mainBundle.objectForInfoDictionaryKey("LayaURLScheme") == "layatest"
+        val enabled = NSBundle.mainBundle.objectForInfoDictionaryKey("LayaURLScheme").let { it == "layatest" || it == "manychordtest" }
     }
 
     private val tidalAttempts = ConcurrentMap<String, String>()
@@ -82,7 +82,7 @@ internal class IosPlaybackLog(private val engine: AudioEngine) {
         val bundle = NSBundle.mainBundle
         val version = bundle.objectForInfoDictionaryKey("CFBundleShortVersionString")
         val build = bundle.objectForInfoDictionaryKey("CFBundleVersion")
-        appendLine("Laya playback diagnostic · $version ($build)")
+        appendLine("Manychord playback diagnostic · $version ($build)")
         appendLine("device=${UIDevice.currentDevice.model} iOS=${UIDevice.currentDevice.systemVersion}")
         appendLine("track: ${song.title.lineSequence().joinToString(" ")} / ${song.artist.lineSequence().joinToString(" ")}")
         appendLine(quality())

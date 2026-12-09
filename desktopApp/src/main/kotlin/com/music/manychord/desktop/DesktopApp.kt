@@ -1794,10 +1794,7 @@ fun LayaDesktopApp() {
             onPlayPause = ::togglePlayPauseFromUser,
             onNext = ::playNext,
             onPrevious = ::playPrevious,
-            onShuffleChanged = { enabled ->
-                shuffle = enabled
-                persistence.saveBoolean("shuffle", enabled)
-            },
+            onShuffleChanged = ::setShuffle,
             onLoopStatusChanged = { status ->
                 repeatMode = when (status) {
                     "Track" -> DesktopRepeatMode.ONE

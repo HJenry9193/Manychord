@@ -97,6 +97,10 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
 
     override suspend fun canvasFor(song: Song): CanvasArtwork? = CanvasRepository.canvasFor(song)
 
+    override fun addToQueue(song: Song) = AndroidQueueActions.enqueue(song)
+
+    override fun restoreToQueue(index: Int, song: Song) = AndroidQueueActions.restoreAt(index, song)
+
     @Composable
     override fun CanvasVideo(spec: CanvasVideoSpec, modifier: Modifier) = AndroidCanvasVideo(spec, modifier)
 

@@ -13,6 +13,8 @@ import com.music.manychord.ui.androidText
 internal object AndroidQueueActions {
     var remove: (Set<String>) -> Unit = {}
     var undo: () -> Unit = {}
+    var enqueue: (Song) -> Unit = {}
+    var restoreAt: (Int, Song) -> Unit = { _, _ -> }
     var canUndo by mutableStateOf(false)
 }
 

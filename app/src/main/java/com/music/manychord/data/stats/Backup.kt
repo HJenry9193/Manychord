@@ -48,7 +48,7 @@ object Backup {
 
     /** A suggested filename, dated so successive exports don't collide. */
     fun suggestedName(): String =
-        "laya-backup-${DateTimeFormatter.ofPattern("yyyy-MM-dd").format(
+        "manychord-backup-${DateTimeFormatter.ofPattern("yyyy-MM-dd").format(
             Instant.now().atZone(ZoneId.systemDefault()),
         )}.json"
 
@@ -121,7 +121,7 @@ object Backup {
         val at: String,
     )
 
-    private const val APP_TAG = "laya"
+    private const val APP_TAG = "manychord"
 
     /**
      * Bump when the shape below stops being readable by an older build. A file

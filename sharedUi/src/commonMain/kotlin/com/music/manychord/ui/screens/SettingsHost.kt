@@ -36,6 +36,8 @@ interface SettingsHost {
     /** false hides "Export compatible downloads" (the Music/Laya folder), which only Android has. */
     val hasExportDownloads: Boolean get() = true
     val hasSongCache: Boolean get() = false
+    /** false hides "Show cached songs folder" when the host caches audio streams without a Library folder (iOS). */
+    val hasCacheFolder: Boolean get() = hasSongCache
     val hasBackgroundService: Boolean get() = false
     /**
      * false hides the rows that only drive Android's playback service: streaming quality ceilings,
@@ -50,7 +52,10 @@ interface SettingsHost {
     val hasQualityOptions: Boolean get() = hasEngineOptions
     /** false hides the Liquid Glass switch: it gates Android's own nav bar, which iOS replaces with the always-glass GlassNavBar. */
     val hasLiquidGlassOption: Boolean get() = true
+    /** True on iOS where ActivityKit renders synced lyrics on the Lock Screen and Dynamic Island. */
+    val hasLiveActivityLyrics: Boolean get() = false
     val appIconRow: (@Composable () -> Unit)? get() = null
+    val appUpdateRow: (@Composable () -> Unit)? get() = null
 
     @Composable fun versionName(): String = ""
     @Composable fun appLanguageName(): String = ""

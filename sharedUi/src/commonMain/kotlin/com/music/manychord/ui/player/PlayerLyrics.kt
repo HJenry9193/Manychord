@@ -1584,7 +1584,9 @@ internal fun KaraokeToggleButton(enabled: Boolean) {
     val on by Karaoke.enabled.collectAsStateWithLifecycle()
     val mono by Karaoke.unavailable.collectAsStateWithLifecycle()
     val level by Karaoke.level.collectAsStateWithLifecycle()
+    val solo by Karaoke.solo.collectAsStateWithLifecycle()
     val neural by Karaoke.neural.collectAsStateWithLifecycle()
+    val progress by Karaoke.progress.collectAsStateWithLifecycle()
     val cast by PlayerPlatform.host.castState.collectAsStateWithLifecycle()
     val watch by PlayerPlatform.host.watchOutput.collectAsStateWithLifecycle()
     val remote = cast.connectedName != null || watch.active
@@ -1629,6 +1631,10 @@ internal fun KaraokeToggleButton(enabled: Boolean) {
     val tap = {
         if (remote) PlayerPlatform.host.showMessage(remoteMessage) else Karaoke.setEnabled(!on)
     }
+    val currentOn by rememberUpdatedState(on)
+    val currentRemote by rememberUpdatedState(remote)
+    val currentTap by rememberUpdatedState(tap)
+    val currentRemoteMessage by rememberUpdatedState(remoteMessage)
     // The disc and its capsule share this box: a popup is placed against its
     // parent's bounds, and the capsule has to grow out of the disc exactly —
     // not out of whatever row the disc happens to sit in.
@@ -1643,16 +1649,17 @@ internal fun KaraokeToggleButton(enabled: Boolean) {
                 .semantics {
                     contentDescription = description
                     role = Role.Button
-                    onClick { tap(); true }
+                    onClick { currentTap(); true }
                     onLongClick(levelDescription) {
-                        if (!remote) {
-                            if (!on) Karaoke.setEnabled(true)
+                        if (!currentRemote) {
+                            if (!currentOn) Karaoke.setEnabled(true)
                             expanded = true
+                            touched++
                         }
                         true
                     }
                 }
-                .pointerInput(enabled, remote, on) {
+                .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -1662,15 +1669,15 @@ internal fun KaraokeToggleButton(enabled: Boolean) {
                             lifted = waitForUpOrCancellation() != null
                         } != null
                         if (finished) {
-                            if (lifted) tap()
+                            if (lifted) currentTap()
                             return@awaitEachGesture
                         }
-                        if (remote) {
-                            PlayerPlatform.host.showMessage(remoteMessage)
+                        if (currentRemote) {
+                            PlayerPlatform.host.showMessage(currentRemoteMessage)
                             return@awaitEachGesture
                         }
-                        // Held: grow into the capsule, and let this finger set the level.
-                        if (!on) Karaoke.setEnabled(true)
+                        // Held: grow into the capsule, and let this finger set the level uninterrupted.
+                        if (!currentOn) Karaoke.setEnabled(true)
                         expanded = true
                         touched++
                         var last = down.position.y
@@ -1690,11 +1697,21 @@ internal fun KaraokeToggleButton(enabled: Boolean) {
             contentAlignment = Alignment.Center,
         ) {
             if (preparing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(31.dp),
-                    color = tint,
-                    strokeWidth = 1.5.dp,
-                )
+                if (progress >= 0.05f) {
+                    CircularProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.size(31.dp),
+                        color = tint,
+                        trackColor = tint.copy(alpha = 0.2f),
+                        strokeWidth = 1.6.dp,
+                    )
+                } else {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(31.dp),
+                        color = tint,
+                        strokeWidth = 1.5.dp,
+                    )
+                }
             }
             Icon(
                 imageVector = LayaIcons.KaraokeMic,
@@ -1704,22 +1721,107 @@ internal fun KaraokeToggleButton(enabled: Boolean) {
             )
         }
         if (grown > 0f) {
-            // Its foot on the disc's, so it reads as the disc stretching upward.
+            // Anchored BottomEnd so the capsule sits directly on the disc while quick mode pills float beside it.
             Popup(
-                alignment = Alignment.BottomCenter,
+                alignment = Alignment.BottomEnd,
                 onDismissRequest = { expanded = false },
             ) {
-                KaraokeLevelCapsule(
-                    level = level,
-                    grown = grown,
-                    tint = tint,
-                    onLevel = {
-                        Karaoke.setLevel(it)
-                        touched++
-                    },
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (grown > 0.35f) {
+                        KaraokeModePills(
+                            level = level,
+                            solo = solo,
+                            neural = neural,
+                            grown = grown,
+                            onPreset = { action ->
+                                action()
+                                touched++
+                            },
+                        )
+                    }
+                    KaraokeLevelCapsule(
+                        level = level,
+                        grown = grown,
+                        tint = tint,
+                        onLevel = {
+                            Karaoke.setLevel(it)
+                            touched++
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KaraokeModePills(
+    level: Float,
+    solo: Boolean,
+    neural: Boolean,
+    grown: Float,
+    onPreset: (() -> Unit) -> Unit,
+) {
+    val pillAlpha = ((grown - 0.35f) / 0.65f).coerceIn(0f, 1f)
+    val mrLabel = stringResource(Res.string.karaoke_mode_mr)
+    val guideLabel = stringResource(Res.string.karaoke_mode_guide)
+    val soloLabel = stringResource(Res.string.karaoke_mode_solo)
+    val aiLabel = stringResource(Res.string.karaoke_neural_badge)
+    val isMr = !solo && level >= 0.94f
+    val isGuide = !solo && level in 0.65f..0.939f
+    Column(
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .padding(bottom = 4.dp)
+            .graphicsLayer { alpha = pillAlpha },
+    ) {
+        if (neural) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(LocalPlayerTint.current.copy(alpha = 0.22f))
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = aiLabel,
+                    style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                    color = LocalPlayerTint.current,
                 )
             }
         }
+        KaraokeModePill(label = mrLabel, selected = isMr) {
+            onPreset { Karaoke.applyInstrumentalPreset() }
+        }
+        KaraokeModePill(label = guideLabel, selected = isGuide) {
+            onPreset { Karaoke.applyGuidePreset() }
+        }
+        KaraokeModePill(label = soloLabel, selected = solo) {
+            onPreset { Karaoke.applyVocalSoloPreset() }
+        }
+    }
+}
+
+@Composable
+private fun KaraokeModePill(label: String, selected: Boolean, onClick: () -> Unit) {
+    val baseTint = LocalPlayerTint.current
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.Black.copy(alpha = 0.42f))
+            .background(baseTint.copy(alpha = if (selected) 0.92f else 0.24f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = TextStyle(fontSize = 11.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+            color = if (selected) Color.Black.copy(alpha = 0.82f) else baseTint,
+        )
     }
 }
 
@@ -1787,7 +1889,7 @@ private val KARAOKE_DISC = 34.dp
 private val KARAOKE_CAPSULE_HEIGHT = 156.dp
 
 /** How long the level capsule stays out untouched. */
-private const val KARAOKE_SLIDER_IDLE_MS = 2_500L
+private const val KARAOKE_SLIDER_IDLE_MS = 3_200L
 
 /**
  * A short text-material transition: the list and its playback clock stay in

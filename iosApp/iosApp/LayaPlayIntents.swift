@@ -9,7 +9,7 @@ import LayaKit
 /// "Play": resumes Laya, or plays the best match for [query] when one is given.
 struct LayaPlayIntent: AudioPlaybackIntent {
     static var title = LocalizedStringResource("INTENT_PLAY", defaultValue: "Play")
-    static var description = IntentDescription(LocalizedStringResource("INTENT_PLAY_DESCRIPTION", defaultValue: "Resume Laya, or play the best match for a search."))
+    static var description = IntentDescription(LocalizedStringResource("INTENT_PLAY_DESCRIPTION", defaultValue: "Resume Manychord, or play the best match for a search."))
     static var openAppWhenRun = false
 
     @Parameter(title: LocalizedStringResource("INTENT_QUERY", defaultValue: "Search"))
@@ -31,7 +31,7 @@ struct LayaPlaySearchIntent: AudioPlaybackIntent {
 
     @Parameter(
         title: LocalizedStringResource("INTENT_QUERY", defaultValue: "Search"),
-        requestValueDialog: IntentDialog(LocalizedStringResource("INTENT_QUERY_PROMPT", defaultValue: "What should Laya play?"))
+        requestValueDialog: IntentDialog(LocalizedStringResource("INTENT_QUERY_PROMPT", defaultValue: "What should Manychord play?"))
     )
     var query: String
 

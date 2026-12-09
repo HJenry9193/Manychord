@@ -50,6 +50,9 @@ NSString *YTMUWGStateDescription(YTMUWGState state);
 // Apply this launch's proxy to a WKWebsiteDataStore before creating/loading the
 // login web view. Off returns YES without changing it. NO means do not navigate.
 BOOL YTMUWGConfigureBrowserDataStore(id dataStore);
+// Same as YTMUWGConfigureBrowserDataStore, except app-local WireGuard is bypassed so
+// Cloudflare Turnstile / Zarz verification uses the device's direct IP consistently.
+BOOL YTMUWGConfigureVerificationBrowserDataStore(id dataStore);
 
 // Profile (Keychain, this device only). Summaries never contain keys.
 BOOL YTMUWGHasProfile(void);

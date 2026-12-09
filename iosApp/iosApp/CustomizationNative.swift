@@ -60,6 +60,7 @@ final class CustomizationNative: NSObject, IosCustomizationNative {
     }
 
     func configureBrowser(store: WKWebsiteDataStore) -> Bool { YTMUWGConfigureBrowserDataStore(store) }
+    func configureVerificationBrowser(store: WKWebsiteDataStore) -> Bool { YTMUWGConfigureVerificationBrowserDataStore(store) }
 
     func applyLanguage(language: String) {
         guard ["ko", "en"].contains(language) else { return }

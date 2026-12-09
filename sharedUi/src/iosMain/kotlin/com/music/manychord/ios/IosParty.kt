@@ -31,7 +31,7 @@ internal object IosParty {
         .stateIn(scope, SharingStarted.Eagerly, PartyUi())
 
     val info: StateFlow<PartyInfo> = ListenTogether.state
-        .map { PartyInfo(it.code, it.members.size) }
+        .map { PartyInfo(it.code, if (it.inParty) it.members.size else 0) }
         .stateIn(scope, SharingStarted.Eagerly, PartyInfo(null, 0))
 
     @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)

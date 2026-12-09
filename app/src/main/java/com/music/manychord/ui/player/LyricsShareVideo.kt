@@ -23,6 +23,8 @@ import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.datasource.DefaultDataSource
+import com.music.manychord.download.Downloads
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
@@ -167,8 +169,8 @@ internal suspend fun exportLyricsVideo(
         listOfNotNull(it.url, it.fallbackUrl).distinct()
     }
 
-    // Looked up once: for an addon or JioSaavn row it is a YouTube search.
-    val opus = timeline?.let { shareOpusFor(request.song) }?.let { (factory, uri) ->
+    // Looked up once: local/downloaded file first, then cached/streamed YouTube Opus.
+    val opus = timeline?.let { shareOpusFor(context, request.song) }?.let { (factory, uri) ->
         ShareAudio(factory, uri, timeline)
     }
 
@@ -300,8 +302,20 @@ private class ShareAudio(val factory: DataSource.Factory, val uri: Uri, val time
  * device) is matched to its YouTube recording first, the way Automix's analysis
  * is, and has no audio when nothing matches. See [AudioCache.opusShareSource].
  */
-private suspend fun shareOpusFor(song: Song): Pair<DataSource.Factory, Uri>? {
-    return null
+private suspend fun shareOpusFor(context: Context, song: Song): Pair<DataSource.Factory, Uri>? {
+    val key = song.videoId
+    if (key.isBlank()) return null
+    if (key.startsWith("content://") || key.startsWith("file://")) {
+        return DefaultDataSource.Factory(context) to Uri.parse(key)
+    }
+    Downloads.savedUri(context, key)?.let { downloadedUri ->
+        return DefaultDataSource.Factory(context) to downloadedUri
+    }
+    val ytId = youTubeIdOf(song) ?: return null
+    Downloads.savedUri(context, ytId)?.let { downloadedUri ->
+        return DefaultDataSource.Factory(context) to downloadedUri
+    }
+    return AudioCache.opusShareSource(ytId)
 }
 
 private suspend fun youTubeIdOf(song: Song): String? {

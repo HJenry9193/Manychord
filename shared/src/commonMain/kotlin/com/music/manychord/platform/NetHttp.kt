@@ -8,6 +8,12 @@ class HttpRequest(
     val contentType: String? = null,
     val callTimeoutMs: Long? = null,
     val connectTimeoutMs: Long? = null,
+    /**
+     * When true, bypasses the app-local WireGuard YouTube tunnel (`WIREGUARD_LOCAL` /
+     * `YTMUWGKindWireGuard`) so third-party lyrics and lossless verification endpoints
+     * use the device's normal IP, while still respecting `FAIL_CLOSED` and explicit
+     * user-configured `HTTP`/`HTTPS`/`SOCKS5` proxies.
+     */
     val bypassProxy: Boolean = false,
 )
 

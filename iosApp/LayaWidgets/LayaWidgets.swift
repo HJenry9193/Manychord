@@ -16,6 +16,7 @@ struct LayaWidgetBundle: WidgetBundle {
             RecognizeControl()
         }
         RecognitionLiveActivity()
+        LyricsLiveActivityWidget()
     }
 }
 
@@ -23,13 +24,13 @@ struct LayaWidgetBundle: WidgetBundle {
 @available(iOS 18.0, *)
 struct RecognizeControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "com.music.laya.recognize") {
+        StaticControlConfiguration(kind: "com.music.manychord.recognize") {
             ControlWidgetButton(action: LayaRecognizeIntent()) {
                 Label("Recognize Music", image: "laya_logo")
             }
         }
         .displayName("Recognize Music")
-        .description("Identify the song playing around you with Laya.")
+        .description("Identify the song playing around you with Manychord.")
     }
 }
 

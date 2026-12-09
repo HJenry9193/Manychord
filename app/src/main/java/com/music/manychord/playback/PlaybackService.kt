@@ -7065,13 +7065,14 @@ class PlaybackService : MediaLibraryService() {
                 .collect { applyReverb() }
         }
         scope.launch {
-            combine(
+            combine<Any, Boolean>(
                 AppSettings.reverbEnabled,
                 AppSettings.equalizerEnabled,
                 Karaoke.enabled,
+                Karaoke.warm,
                 AppSettings.independentVolume,
                 AppSettings.appVolume,
-            ) { _, _, _, _, _ -> effectsNeedPcm() }
+            ) { effectsNeedPcm() }
                 .distinctUntilChanged()
                 .collect { decodeIfBitstream() }
         }
@@ -7085,6 +7086,12 @@ class PlaybackService : MediaLibraryService() {
             Karaoke.level.collect { level ->
                 karaokeA.setLevel(level)
                 karaokeB.setLevel(level)
+            }
+        }
+        scope.launch {
+            Karaoke.solo.collect { solo ->
+                karaokeA.setSolo(solo)
+                karaokeB.setSolo(solo)
             }
         }
         scope.launch {
@@ -7168,7 +7175,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** Read on the playback thread by [PrecisionAudioSink]: StateFlow values only. */
     private fun effectsNeedPcm(): Boolean =
-        AppSettings.reverbEnabled.value || AppSettings.equalizerEnabled.value || Karaoke.enabled.value ||
+        AppSettings.reverbEnabled.value || AppSettings.equalizerEnabled.value || Karaoke.enabled.value || Karaoke.warm.value ||
             // "In-app volume" below full: a bitstream's level can't be turned down, its decoded PCM can.
             AppSettings.appGain() < 1f
 

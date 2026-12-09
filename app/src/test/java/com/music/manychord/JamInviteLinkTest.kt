@@ -77,27 +77,35 @@ class JamInviteLinkTest {
     @Test
     fun `builds custom scheme URL`() {
         assertEquals(
-            "laya://party/ABC123?server=https%3A%2F%2Fmy-party.example.com",
+            "manychord://party/ABC123?server=https%3A%2F%2Fmy-party.example.com",
             JamInviteLink.schemeUrl("abc123", "https://my-party.example.com"),
         )
         assertEquals(
-            "laya://party/ABC123",
+            "manychord://party/ABC123",
             JamInviteLink.schemeUrl("abc123", null),
         )
     }
 
     @Test
     fun `parses custom scheme invite with server`() {
-        val invite = JamInviteLink.parseInvite("laya://party/a1b2c3?server=https%3A%2F%2Fmy-party.example.com")
+        val invite = JamInviteLink.parseInvite("manychord://party/a1b2c3?server=https%3A%2F%2Fmy-party.example.com")
         assertEquals("A1B2C3", invite?.code)
         assertEquals("https://my-party.example.com", invite?.serverUrl)
+
+        val legacy = JamInviteLink.parseInvite("laya://party/a1b2c3?server=https%3A%2F%2Fmy-party.example.com")
+        assertEquals("A1B2C3", legacy?.code)
+        assertEquals("https://my-party.example.com", legacy?.serverUrl)
     }
 
     @Test
     fun `parses custom scheme invite without server`() {
-        val invite = JamInviteLink.parseInvite("laya://party/XYZ789")
+        val invite = JamInviteLink.parseInvite("manychord://party/XYZ789")
         assertEquals("XYZ789", invite?.code)
         assertNull(invite?.serverUrl)
+
+        val legacy = JamInviteLink.parseInvite("laya://party/XYZ789")
+        assertEquals("XYZ789", legacy?.code)
+        assertNull(legacy?.serverUrl)
     }
 
     @Test

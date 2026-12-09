@@ -54,8 +54,15 @@ interface AudioEngine {
     /** The system output volume, 0..1. iOS only lets an app set it through a (hidden) MPVolumeView slider. */
     fun systemVolume(): Float
     fun setSystemVolume(level: Float)
+    /** Suppresses iOS's native side volume HUD only while the full-screen player UI is open. */
+    fun setSuppressVolumeHud(suppress: Boolean)
     /** The app's own level, 0..1, on top of everything the engine plays ("In-app volume"); 1 leaves it to the system. */
     fun setAppVolume(level: Float)
+
+    /** Sets StreamCache's disk cap in bytes (`Long.MAX_VALUE` = unlimited), and evicts excess idle files. */
+    fun setCacheLimit(bytes: Long)
+    /** Clears idle cached song streams from StreamCache. */
+    fun clearCache()
 
     /** [portName, portType, sampleRateHz, outputChannels, ioBufferMs] of the audio session's current output route. */
     fun outputRoute(): List<String>

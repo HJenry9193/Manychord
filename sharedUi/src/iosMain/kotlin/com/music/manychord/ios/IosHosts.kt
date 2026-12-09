@@ -24,6 +24,9 @@ import com.music.manychord.ui.player.PlayerHost
 import com.music.manychord.ui.player.PlayerSettingsSource
 import com.music.manychord.ui.player.SystemVolume
 import com.music.manychord.ui.screens.SettingsHost
+import com.music.manychord.sharedui.resources.Res
+import com.music.manychord.sharedui.resources.image_cache_cleared
+import com.music.manychord.sharedui.resources.song_cache_cleared
 import dev.chrisbanes.haze.HazeState
 import platform.Foundation.NSBundle
 import platform.UIKit.UIDevice
@@ -31,6 +34,7 @@ import platform.UIKit.UIUserInterfaceIdiomPad
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /** Everything not overridden is hidden on iOS; Phase 5/6 fill in accounts, Listen Together, downloads. */
 internal object IosSettingsHost : SettingsHost {
@@ -40,16 +44,42 @@ internal object IosSettingsHost : SettingsHost {
     override val hasCrossfade = true
     override val hasAutomix = true
     override val hasLiquidGlassOption = false
+    override val hasLiveActivityLyrics = true
     override val party = IosParty.info
     override val hasDownloads = true
     override val hasExportDownloads = false // no shared Music folder on iOS; downloads stay in the app
+    override val hasSongCache = true
+    override val hasCacheFolder = false
     override val musicVideoInMiniPlayer = true
     override val hasQualityOptions = true // the Wi-Fi / mobile-data ceilings decide whether addons are asked
+    override val appUpdateRow: (@Composable () -> Unit)?
+        get() = if (IosUpdateChecker.available.value != null) ({ IosUpdateRow() }) else null
     override val appIconRow: (@Composable () -> Unit)?
         get() = if (IosAppIcon.supported) ({ IosAppIconPicker() }) else null
     @Composable
+    override fun rememberBackup(onExported: (String) -> Unit, onImported: (String) -> Unit) =
+        rememberIosBackup(onExported, onImported)
+    override fun clearSongCache() {
+        IosSongCache.clear()
+        kotlinx.coroutines.MainScope().launch {
+            val msg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                org.jetbrains.compose.resources.getString(Res.string.song_cache_cleared)
+            }
+            IosPlayerHost.showMessage(msg)
+        }
+    }
+    override fun clearImageCache() {
+        kotlinx.coroutines.MainScope().launch {
+            IosCacheCleaner.clearImageCache()
+            val msg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                org.jetbrains.compose.resources.getString(Res.string.image_cache_cleared)
+            }
+            IosPlayerHost.showMessage(msg)
+        }
+    }
+    @Composable
     override fun versionName() =
-        NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: "1.0"
+        NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: "1.0.14"
 }
 
 internal object IosAppUiHost : AppUiHost {
@@ -145,8 +175,15 @@ internal object IosPlayerHost : PlayerHost {
     override fun LyricsShareSheet(hazeState: HazeState, request: com.music.manychord.ui.player.LyricsShareRequest, onDismiss: () -> Unit) =
         com.music.manychord.ui.player.LyricsShareSheetContent(hazeState, request, onDismiss)
 
-    override suspend fun translateLyrics(trackId: String, lines: List<LyricLine>, targetLanguageTag: String) =
-        when (val result = LyricsTranslation.translate(trackId, lines, targetLanguageTag)) {
+    override suspend fun translateLyrics(
+        trackId: String,
+        lines: List<LyricLine>,
+        targetLanguageTag: String,
+        title: String,
+        artist: String,
+        durationMs: Long,
+    ) =
+        when (val result = LyricsTranslation.translate(trackId, lines, targetLanguageTag, title, artist, durationMs)) {
             is LyricsTranslation.Result.Translated -> LyricsTranslationResult.Translated(result.lines)
             is LyricsTranslation.Result.SameLanguage -> LyricsTranslationResult.SameLanguage(result.language)
             LyricsTranslation.Result.Unavailable -> LyricsTranslationResult.Unavailable
@@ -162,6 +199,8 @@ internal object IosPlayerHost : PlayerHost {
     /** The newest notice, shown by [LayaIosApp] as a snackbar. */
     val messages = MutableStateFlow<String?>(null)
     override fun showMessage(message: String) { messages.value = message }
+    override fun addToQueue(song: Song) { IosPlayer.instance?.addToQueue(song) }
+    override fun restoreToQueue(index: Int, song: Song) { IosPlayer.instance?.restoreToQueue(index, song) }
 
     @Composable
     override fun AudioPipelineDialog(hazeState: HazeState, isPlaying: Boolean, onDismiss: () -> Unit) = IosAudioPipeline(hazeState, onDismiss)

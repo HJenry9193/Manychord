@@ -45,6 +45,8 @@ actual class MdxSeparator actual constructor(
         OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(threads)
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            runCatching { setCPUArenaAllocator(false) }
+            runCatching { setMemoryPatternOptimization(false) }
         },
     )
     private val inputName = session.inputNames.first()
@@ -53,11 +55,15 @@ actual class MdxSeparator actual constructor(
     @Volatile
     private var runOptions: OrtSession.RunOptions? = null
 
+    @Volatile
+    private var aborted = false
+
     /** Thrown out of [separate] when [abort] cut it short. */
     actual class Aborted actual constructor() : Exception()
 
     /** Cuts the inference under way short, from any thread; [separate] then throws [Aborted]. */
     actual fun abort() {
+        aborted = true
         runCatching { runOptions?.setTerminate(true) }
     }
 
@@ -92,15 +98,22 @@ actual class MdxSeparator actual constructor(
         vocalLeft: FloatArray,
         vocalRight: FloatArray,
     ) {
+        aborted = false
         analyse(left, right)
+        if (aborted) throw Aborted()
         val shape = longArrayOf(1, 4, DIM_F.toLong(), DIM_T.toLong())
         val options = OrtSession.RunOptions()
         runOptions = options
+        if (aborted) runCatching { options.setTerminate(true) }
         try {
             OnnxTensor.createTensor(environment, input.asFloatBuffer(), shape).use { tensor ->
                 val outputs = try {
                     session.run(mapOf(inputName to tensor), options)
                 } catch (error: ai.onnxruntime.OrtException) {
+                    if (aborted) throw Aborted() else throw error
+                }
+                if (aborted) {
+                    outputs.close()
                     throw Aborted()
                 }
                 outputs.use { synthesise((it.get(0) as OnnxTensor).floatBuffer) }
@@ -186,8 +199,10 @@ actual class MdxSeparator actual constructor(
         }
         for (i in 0 until CHUNK + N_FFT) {
             val norm = windowSum[i]
-            output[0][i] /= norm
-            output[1][i] /= norm
+            val l = output[0][i] / norm
+            val r = output[1][i] / norm
+            output[0][i] = if (l.isFinite()) l else 0f
+            output[1][i] = if (r.isFinite()) r else 0f
         }
     }
 

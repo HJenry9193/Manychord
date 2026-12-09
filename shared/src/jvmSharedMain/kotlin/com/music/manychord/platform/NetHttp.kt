@@ -1,5 +1,6 @@
 package com.music.manychord.platform
 
+import com.music.manychord.data.AppProxyKind
 import com.music.manychord.data.Http
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
@@ -10,15 +11,19 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 actual object NetHttp {
-    private data class ClientKey(val call: Long?, val connect: Long?, val bypassProxy: Boolean)
+    private data class ClientKey(val call: Long?, val connect: Long?, val bypassWireGuard: Boolean)
     private val derived = ConcurrentHashMap<ClientKey, OkHttpClient>()
 
+    private fun shouldBypassWireGuard(bypassProxy: Boolean): Boolean =
+        bypassProxy && Http.configuredRoute.kind == AppProxyKind.WIREGUARD_LOCAL
+
     private fun clientFor(call: Long?, connect: Long?, bypassProxy: Boolean): OkHttpClient {
-        val base = if (bypassProxy) Http.directClient else Http.client
-        if (call == null && connect == null && !bypassProxy) return base
-        return derived.getOrPut(ClientKey(call, connect, bypassProxy)) {
+        val bypassWg = shouldBypassWireGuard(bypassProxy)
+        val base = if (bypassWg) Http.directClient else Http.client
+        if (call == null && connect == null && !bypassWg) return base
+        return derived.getOrPut(ClientKey(call, connect, bypassWg)) {
             base.newBuilder().apply {
-                if (bypassProxy) proxy(java.net.Proxy.NO_PROXY)
+                if (bypassWg) proxy(java.net.Proxy.NO_PROXY)
                 call?.let { callTimeout(it, TimeUnit.MILLISECONDS) }
                 connect?.let { connectTimeout(it, TimeUnit.MILLISECONDS) }
             }.build()

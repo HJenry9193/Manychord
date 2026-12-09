@@ -596,6 +596,12 @@ object AppSettings {
      */
     val prioritizeSyllableSync = MutableStateFlow(false)
 
+    /** Whether the Manychord mark is drawn on shared lyrics cards and videos. */
+    val lyricsCardLogo = MutableStateFlow(true)
+
+    /** iOS Dynamic Island & Lock Screen realtime synced lyrics Live Activity. */
+    val liveActivityLyrics = MutableStateFlow(true)
+
     /** User-issued credential required by api.paxsenix.org. */
     val paxSenixApiKey = MutableStateFlow("")
 
@@ -981,6 +987,8 @@ object AppSettings {
         lyricsSources.value = readLyricsSources()
         lyricsSourceOrder.value = readLyricsSourceOrder()
         prioritizeSyllableSync.value = prefs.getBoolean(KEY_PRIORITIZE_SYLLABLE_SYNC, false)
+        lyricsCardLogo.value = prefs.getBoolean(KEY_LYRICS_CARD_LOGO, true)
+        liveActivityLyrics.value = prefs.getBoolean(KEY_LIVE_ACTIVITY_LYRICS, true)
         paxSenixApiKey.value = prefs.getString(KEY_PAXSENIX_API_KEY, "").orEmpty()
         com.music.manychord.data.lyrics.syncPaxSenixApiKey(paxSenixApiKey.value)
         audioCacheLimitBytes.value = clampCacheLimit(prefs.getLong(KEY_CACHE_LIMIT, DEFAULT_CACHE_LIMIT_BYTES))
@@ -1534,6 +1542,16 @@ object AppSettings {
     fun setPrioritizeSyllableSync(value: Boolean) {
         prioritizeSyllableSync.value = value
         prefs.edit().putBoolean(KEY_PRIORITIZE_SYLLABLE_SYNC, value).apply()
+    }
+
+    fun setLyricsCardLogo(value: Boolean) {
+        lyricsCardLogo.value = value
+        prefs.edit().putBoolean(KEY_LYRICS_CARD_LOGO, value).apply()
+    }
+
+    fun setLiveActivityLyrics(value: Boolean) {
+        liveActivityLyrics.value = value
+        prefs.edit().putBoolean(KEY_LIVE_ACTIVITY_LYRICS, value).apply()
     }
 
     fun setPaxSenixApiKey(value: String) {
@@ -2185,6 +2203,8 @@ object AppSettings {
     private const val KEY_LYRICS_SOURCES_SEEN = "lyrics_sources_seen"
     private const val KEY_LYRICS_SOURCE_ORDER = "lyrics_source_order"
     private const val KEY_PRIORITIZE_SYLLABLE_SYNC = "prioritize_syllable_sync"
+    private const val KEY_LYRICS_CARD_LOGO = "lyrics_card_logo"
+    private const val KEY_LIVE_ACTIVITY_LYRICS = "live_activity_lyrics"
     private const val KEY_PAXSENIX_API_KEY = "paxsenix_api_key"
     private const val KEY_REPLAY_GENRES = "replay_genres"
     private const val KEY_FILTER_NON_MUSIC_AUDIO = "filter_non_music_audio"

@@ -95,7 +95,7 @@ private const val ALIGN_SECONDS = 45
 /** The first [ALIGN_SECONDS] of [src] as 44.1 kHz mono, or null when it can't be decoded. Blocks; worker threads only. */
 @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 private fun pcmHead(src: Opened, native: KaraokeNative): FloatArray? {
-    val pcm = native.openPcm(src.url, src.headers, src.mime, src.length, chunkBytesFor(src.url)) ?: return null
+    val pcm = native.openPcm(src.url, src.headers, src.mime, src.length, chunkBytesFor(src.url), 44_100) ?: return null
     try {
         val want = ALIGN_SECONDS * 44_100
         val out = FloatArray(want)
@@ -166,6 +166,10 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
          */
         fun shared(engine: AudioEngine): IosPlayer =
             instance ?: IosPlayer(engine, CoroutineScope(SupervisorJob() + Dispatchers.Main)).also { instance = it }
+
+        /** The stream the player opened for [videoId], so Lyrics Share Video can cut audio directly from it. */
+        internal fun shareStream(videoId: String): IosShareStream? =
+            instance?.streams?.get(videoId)?.let { IosShareStream(it.url, it.headers, it.mime, it.length, chunkBytesFor(it.url)) }
     }
 
     var queue by mutableStateOf(emptyList<Song>()); private set
@@ -277,11 +281,25 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
                 .collect { syncTransition() }
         }
         scope.launch { combine(AppSettings.reverbEnabled, AppSettings.reverb) { on, r -> on to r }.collect { (on, r) -> IosDsp.setReverb(on, r) } }
-        scope.launch { combine(Karaoke.enabled, Karaoke.level) { on, l -> on to l }.collect { (on, l) -> IosDsp.setKaraoke(on, l) } }
+        scope.launch {
+            combine(Karaoke.enabled, Karaoke.level, Karaoke.solo) { on, l, solo -> Triple(on, l, solo) }
+                .collect { (on, l, solo) -> IosDsp.setKaraoke(on, l, solo) }
+        }
         scope.launch { combine(Karaoke.enabled, Karaoke.warm) { on, warm -> on || warm }.distinctUntilChanged().collect { bindKaraoke() } }
         scope.launch {
-            combine(AppSettings.reverbEnabled, Karaoke.enabled, AppSettings.spatialAudio, AppSettings.skipSilence) { r, k, sp, s -> (r || k || sp) to s }
+            combine(
+                AppSettings.reverbEnabled,
+                Karaoke.enabled,
+                Karaoke.warm,
+                AppSettings.spatialAudio,
+                AppSettings.skipSilence,
+            ) { r, k, kw, sp, s -> (r || k || kw || sp) to s }
                 .distinctUntilChanged().collect { (dsp, silence) -> engine.setEffects(dsp, silence) }
+        }
+        // Keep outputFormat reactive across route changes even while paused.
+        IosPlayerHost.outputFormat.value = com.music.manychord.ui.player.OutputFormatUi(outputSummary(), (outputRateHz() ?: 0) > 48_000)
+        NSNotificationCenter.defaultCenter.addObserverForName("AVAudioSessionRouteChangeNotification", null, NSOperationQueue.mainQueue) { _ ->
+            IosPlayerHost.outputFormat.value = com.music.manychord.ui.player.OutputFormatUi(outputSummary(), (outputRateHz() ?: 0) > 48_000)
         }
         scope.launch {
             combine(
@@ -466,6 +484,14 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
     fun playNext(song: Song) = enqueue(song, next = true)
     fun addToQueue(song: Song) = enqueue(song, next = false)
 
+    fun restoreToQueue(at: Int, song: Song) = intent {
+        if (queue.isEmpty()) return@intent play(listOf(song), 0)
+        val target = at.coerceIn((index + 1).coerceAtMost(queue.size), queue.size)
+        val restored = if (song.queueEntryId != null) song else song.asQueueEntry(song.queueTier)
+        queue = queue.toMutableList().apply { add(target, restored) }
+        queueChanged()
+    }
+
     private fun enqueue(song: Song, next: Boolean) = intent {
         if (queue.isEmpty()) return@intent play(listOf(song), 0)
         val at = QueueTimeline.findUserQueueInsertionIndex(queue, index, next)
@@ -514,6 +540,7 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
         isPlaying = false; isLoading = false; durationMs = 0; position.report(0)
         removal = null
         Karaoke.trackChanged(null)
+        IosLyricsLiveActivity.end()
         IosPlayerStore.clear()
         nowPlayingArtworkSong.value = null
         engine.dismissNowPlaying()
@@ -754,7 +781,7 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
                 val other = withTimeoutOrNull(OTHER_SOURCE_TIMEOUT_MS) {
                     runCatching { SourceResolver.otherSourceFor(target, setOf(configId)) }.getOrNull()
                 }
-                TrackLog.d("Laya", "${SourceRegistry.config(configId)?.displayName ?: "source"} failed this track lately; " +
+                TrackLog.d("Manychord", "${SourceRegistry.config(configId)?.displayName ?: "source"} failed this track lately; " +
                     (other?.let { "playing it from ${it.first.displayName}" } ?: "playing YouTube's copy"), about = song.videoId)
                 if (other != null) return fromSource(other.second)
                 youtubeSeedFor(song)?.let { return youtube(it) }
@@ -853,14 +880,19 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
         if (!next) playingFromSource = o.sourceName != "YouTube" && o.sourceName != "Downloaded"
         // Host only: addon URLs carry the owner's token in the path or query.
         TrackLog.d(
-            "Laya",
+            "Manychord",
             "iOS player $why via ${o.sourceName} (${runCatching { Url(o.url).host }.getOrDefault("?")}) " +
                 "mime=${o.mime} declared=${o.format?.summary ?: "nothing"} ua=${if (o.headers.containsKey("User-Agent")) "custom" else "default"}",
             about = song.videoId,
         )
         NerdStats.recordSource(song.videoId, o.sourceName)
         o.format?.let { NerdStats.onSourceStream(song.videoId, it, o.sourceName) }
-        if (!next) { alignLyrics(song, o); playingOpened = song.videoId to o } else queuedOpened = song.videoId to o
+        if (!next) {
+            alignLyrics(song, o)
+            playingOpened = song.videoId to o
+            // Rebind stems when the current track swaps streams mid-song (e.g. YouTube -> FLAC upgrade or audio/video swap).
+            bindKaraoke()
+        } else queuedOpened = song.videoId to o
     }
 
     /**
@@ -882,17 +914,26 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
     private fun alignLyrics(song: Song, o: Opened) {
         alignJob?.cancel()
         IosLyricsAlign.offsetMs.value = 0
+        AppSettings.versionAlignmentInProgress.value = false
+        if (!AppSettings.smartVersionAlignment.value) return
         val native = IosKaraoke.native ?: return
         if (o.sourceName == "YouTube" || o.sourceName == "Downloaded" || SourceRegistry.parseTrackKey(song.videoId) != null) return
         alignJob = scope.launch(ioDispatcher) {
-            val yt = runCatching { youtube(song.videoId) }.getOrNull() ?: return@launch
-            val ytPcm = pcmHead(yt, native) ?: return@launch println("IosPlayer: version alignment: no YouTube audio for ${song.title}")
-            val addonPcm = pcmHead(o, native) ?: return@launch println("IosPlayer: version alignment: no ${o.sourceName} audio for ${song.title}")
-            val a = VersionAlignment.align(ytPcm, 44_100.0, 0.0, addonPcm, 44_100.0, 0.0)
-            println("IosPlayer: version alignment ${o.sourceName} vs YouTube for ${song.title}: offset=${a.offsetMs} lag=${a.correlation.lagFrames} conf=${a.correlation.confidence} ${a.why ?: ""}")
-            if (this@IosPlayer.song?.videoId == song.videoId) {
-                IosLyricsAlign.offsetMs.value = a.offsetMs?.toInt() ?: 0
-                println("IosPlayer: lyrics offset applied ${IosLyricsAlign.offsetMs.value} ms")
+            AppSettings.versionAlignmentInProgress.value = true
+            try {
+                val yt = runCatching { youtube(song.videoId) }.getOrNull() ?: return@launch
+                val ytPcm = pcmHead(yt, native) ?: return@launch println("IosPlayer: version alignment: no YouTube audio for ${song.title}")
+                val addonPcm = pcmHead(o, native) ?: return@launch println("IosPlayer: version alignment: no ${o.sourceName} audio for ${song.title}")
+                val a = VersionAlignment.align(ytPcm, 44_100.0, 0.0, addonPcm, 44_100.0, 0.0)
+                println("IosPlayer: version alignment ${o.sourceName} vs YouTube for ${song.title}: offset=${a.offsetMs} lag=${a.correlation.lagFrames} conf=${a.correlation.confidence} ${a.why ?: ""}")
+                if (this@IosPlayer.song?.videoId == song.videoId) {
+                    IosLyricsAlign.offsetMs.value = a.offsetMs?.toInt() ?: 0
+                    println("IosPlayer: lyrics offset applied ${IosLyricsAlign.offsetMs.value} ms")
+                }
+            } finally {
+                if (this@IosPlayer.song?.videoId == song.videoId) {
+                    AppSettings.versionAlignmentInProgress.value = false
+                }
             }
         }
     }
@@ -961,7 +1002,7 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
                 handoffPlayerVersion(s.videoId, playingOpened?.first, isLoading,
                     cancelPendingStart = { startJob?.cancel() },
                 ) { mode ->
-                    TrackLog.d("Laya", "iOS version handoff $mode at $resumeAt ms", about = s.videoId)
+                    TrackLog.d("Manychord", "iOS version handoff $mode at $resumeAt ms", about = s.videoId)
                     PlaybackTracker.onVersionSwapped(s, swapped)
                     queue = queue.toMutableList().also { it[at] = swapped }
                     hand(swapped, o, next = false, swap = mode == VersionPlaybackMode.SWAP)
@@ -974,7 +1015,7 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                TrackLog.w("Laya", "iOS version switch failed for ${s.title}: ${e.message}", about = s.videoId)
+                TrackLog.w("Manychord", "iOS version switch failed for ${s.title}: ${e.message}", about = s.videoId)
                 false
             } finally {
                 if (dismissalGeneration == generation) versionSwitching = false
@@ -1104,10 +1145,11 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
         val id = song?.videoId
         val source = id?.let { streams[it] }
         val native = IosKaraoke.native
+        val stemKey = if (id != null && source != null) "$id|${source.url.hashCode()}" else null
         IosDsp.bindStems(
-            if (source == null || native == null || !(Karaoke.enabled.value || Karaoke.warm.value)) null
-            else KaraokeStems.forTrack(id, id) {
-                native.openPcm(source.url, source.headers, source.mime, source.length, chunkBytesFor(source.url))?.let(::IosPcmStream)
+            if (id == null || stemKey == null || source == null || native == null || !(Karaoke.enabled.value || Karaoke.warm.value)) null
+            else KaraokeStems.forTrack(stemKey, id) {
+                native.openPcm(source.url, source.headers, source.mime, source.length, chunkBytesFor(source.url), 0)?.let(::IosPcmStream)
             },
         )
     }
@@ -1248,7 +1290,7 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
             val target = TrackMatcher.targetOf(now)
             configs.forEach { config ->
                 PlaybackFailures.keep(config, target)
-                TrackLog.d("Laya", "${SourceRegistry.config(config)?.displayName ?: "source"} could not start this track and " +
+                TrackLog.d("Manychord", "${SourceRegistry.config(config)?.displayName ?: "source"} could not start this track and " +
                     "${playingOpened?.second?.sourceName ?: "another source"} could: skipping it for this track for two days", about = id)
             }
         }
@@ -1390,11 +1432,11 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
                 val o = if (other != null) {
                     val (source, stream) = other
                     playbackLog.event(failed.videoId, "source fallback from=${playbackLog.label(via)} to=${playbackLog.label(source.displayName)} httpStatus=$httpStatus")
-                    TrackLog.w("Laya", "$via failed to play: $message ($httpStatus), trying ${source.displayName}", about = failed.videoId)
+                    TrackLog.w("Manychord", "$via failed to play: $message ($httpStatus), trying ${source.displayName}", about = failed.videoId)
                     withContext(ioDispatcher) { fromSource(stream) }
                 } else {
                     playbackLog.event(failed.videoId, "source fallback from=${playbackLog.label(via)} to=YouTube httpStatus=$httpStatus")
-                    TrackLog.w("Laya", "$via failed to play: $message ($httpStatus), falling back to YouTube", about = failed.videoId)
+                    TrackLog.w("Manychord", "$via failed to play: $message ($httpStatus), falling back to YouTube", about = failed.videoId)
                     val id = withContext(ioDispatcher) { youtubeSeedFor(failed) } ?: error("no YouTube match for ${failed.title}")
                     withContext(ioDispatcher) { youtube(id) }
                 }
@@ -1405,7 +1447,7 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
             }.onFailure {
                 if (it is kotlinx.coroutines.CancellationException || song?.queueEntryId != failedEntry) return@onFailure
                 isLoading = false
-                TrackLog.w("Laya", "fallback after $via failed (${it::class.simpleName})", about = failed.videoId)
+                TrackLog.w("Manychord", "fallback after $via failed (${it::class.simpleName})", about = failed.videoId)
             }
         }
     }
@@ -1428,9 +1470,9 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
         val at = pendingMs ?: position.positionMs
         playbackLog.event(failed.videoId, "playback recovery positionMs=$at httpStatus=$httpStatus priorRetries=$recoverCount")
         // A break in the last seconds is the end of the track (the engine says so too): retrying there replays the tail.
-        if (durationMs > 0 && at >= durationMs - 3_000) { TrackLog.d("Laya", "broke at the end ($reason); moving on", about = failed.videoId); return onEnded() }
+        if (durationMs > 0 && at >= durationMs - 3_000) { TrackLog.d("Manychord", "broke at the end ($reason); moving on", about = failed.videoId); return onEnded() }
         if (++recoverCount > MAX_RECOVERIES) {
-            TrackLog.w("Laya", "gave up after $MAX_RECOVERIES retries: $reason", about = failed.videoId)
+            TrackLog.w("Manychord", "gave up after $MAX_RECOVERIES retries: $reason", about = failed.videoId)
             NerdStats.onLosslessRaceEnd(failed.videoId)
             isLoading = false
             isPlaying = false
@@ -1438,7 +1480,7 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
             IosPlayerHost.showMessage("Couldn't play ${failed.title}")
             return
         }
-        TrackLog.w("Laya", "playback broke ($reason); retry $recoverCount at ${at} ms", about = failed.videoId)
+        TrackLog.w("Manychord", "playback broke ($reason); retry $recoverCount at ${at} ms", about = failed.videoId)
         isLoading = true
         val failedEntry = song?.queueEntryId
         scope.launch {

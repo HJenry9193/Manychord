@@ -749,10 +749,43 @@ final class AVAudioEngineImpl: NSObject, AudioEngine {
 
     private var volumeObservation: NSKeyValueObservation?
     private lazy var volumeView: MPVolumeView = {
-        let v = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 100, height: 40)) // offscreen: only its slider is used
+        let v = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 100, height: 40)) // offscreen unless player UI suppresses HUD
+        v.showsRouteButton = false
+        v.isUserInteractionEnabled = false
         v.alpha = 0.01
         return v
     }()
+
+    private func attachVolumeViewIfNeeded() {
+        if volumeView.superview == nil {
+            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            (scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first)?.addSubview(volumeView)
+        }
+    }
+
+    func setSuppressVolumeHud(suppress: Bool) {
+        onMain {
+            if suppress {
+                self.attachVolumeViewIfNeeded()
+                // Placed inside the key window's visible bounds (1x1 pt at nearly transparent alpha) so iOS suppresses
+                // its native side volume HUD only while the full-screen player UI is open.
+                self.volumeView.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+                self.volumeView.alpha = 0.001
+            } else {
+                // Moved back offscreen so iOS shows its native side volume HUD normally everywhere outside the player UI.
+                self.volumeView.frame = CGRect(x: -2000, y: -2000, width: 100, height: 40)
+                self.volumeView.alpha = 0.01
+            }
+        }
+    }
+
+    func setCacheLimit(bytes: Int64) {
+        StreamCache.shared.setLimit(bytes)
+    }
+
+    func clearCache() {
+        StreamCache.shared.clearIdle()
+    }
 
     func systemVolume() -> Float {
         if volumeObservation == nil {
@@ -791,10 +824,7 @@ final class AVAudioEngineImpl: NSObject, AudioEngine {
 
     func setSystemVolume(level: Float) {
         // The slider only exists once the view is in a window.
-        if volumeView.superview == nil {
-            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-            (scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first)?.addSubview(volumeView)
-        }
+        attachVolumeViewIfNeeded()
         (volumeView.subviews.first { $0 is UISlider } as? UISlider)?.value = level
     }
 

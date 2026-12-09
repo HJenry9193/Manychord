@@ -42,8 +42,10 @@ internal object IosImageSharer : ImageSharer {
         val data = png(image) ?: return@withContext false
         val path = NSTemporaryDirectory() + fileName
         if (!data.writeToFile(path, true)) return@withContext false
-        presentShare(listOf(NSURL.fileURLWithPath(path)))
-        true
+        val cleanup = { platform.Foundation.NSFileManager.defaultManager.removeItemAtPath(path, null); Unit }
+        presentShare(listOf(NSURL.fileURLWithPath(path)), onComplete = cleanup).also {
+            if (!it) cleanup()
+        }
     }
 
     override suspend fun saveToPhotos(image: ImageBitmap, name: String): Boolean {

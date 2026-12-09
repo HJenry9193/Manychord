@@ -235,7 +235,18 @@ static id CreateProxyConfig(void) {
 }
 
 static void ApplyProxy(NSURLSessionConfiguration *config) {
-    if (!gActive || ![config isKindOfClass:NSURLSessionConfiguration.class]) return;
+    if (![config isKindOfClass:NSURLSessionConfiguration.class]) return;
+    NSDictionary *headers = config.HTTPAdditionalHeaders;
+    BOOL bypassWireGuard = [headers[@"X-Manychord-Bypass-WireGuard"] isEqual:@"1"];
+    if (bypassWireGuard) {
+        NSMutableDictionary *cleaned = [headers mutableCopy];
+        [cleaned removeObjectForKey:@"X-Manychord-Bypass-WireGuard"];
+        config.HTTPAdditionalHeaders = cleaned.count > 0 ? cleaned : nil;
+    }
+    if (!gActive) return;
+    if (bypassWireGuard && !gBlockAll && [gKind isEqualToString:YTMUWGKindWireGuard]) {
+        return;
+    }
     @try {
         id proxy = CreateProxyConfig();
         if (!proxy) {
@@ -249,6 +260,13 @@ static void ApplyProxy(NSURLSessionConfiguration *config) {
     } @catch (NSException *exception) {
         BlockConfiguration(config);
     }
+}
+
+BOOL YTMUWGConfigureVerificationBrowserDataStore(id dataStore) {
+    if (gActive && !gBlockAll && [gKind isEqualToString:YTMUWGKindWireGuard]) {
+        return YES;
+    }
+    return YTMUWGConfigureBrowserDataStore(dataStore);
 }
 
 BOOL YTMUWGConfigureBrowserDataStore(id dataStore) {
@@ -899,8 +917,8 @@ static NSString *N(id v) { return v ? [NSString stringWithFormat:@"%@", v] : @"-
 NSString *YTMUWGDiagnosticsReport(NSDictionary<NSString *, NSString *> *checks) {
     NSMutableArray<NSString *> *lines = [NSMutableArray array];
     NSProcessInfo *info = NSProcessInfo.processInfo;
-    [lines addObject:[NSString stringWithFormat:@"Laya app-local WireGuard diagnostics v%@", YTMUWGVersion]];
-    [lines addObject:[NSString stringWithFormat:@"app: Laya %@ | OS %@ | %@", YTMUWGAppVersion(), info.operatingSystemVersionString, DeviceModel()]];
+    [lines addObject:[NSString stringWithFormat:@"Manychord app-local WireGuard diagnostics v%@", YTMUWGVersion]];
+    [lines addObject:[NSString stringWithFormat:@"app: Manychord %@ | OS %@ | %@", YTMUWGAppVersion(), info.operatingSystemVersionString, DeviceModel()]];
     [lines addObject:[NSString stringWithFormat:@"setting.enabled: %@ | active this launch: %@ | supported OS: %@",
         YTMUWGSettingEnabled() ? @"yes" : @"no", gActive ? @"yes" : @"no", YTMUWGIsSupportedOS() ? @"yes" : @"no"]];
     [lines addObject:[NSString stringWithFormat:@"state: %@", YTMUWGStateDescription(YTMUWGCurrentState())]];

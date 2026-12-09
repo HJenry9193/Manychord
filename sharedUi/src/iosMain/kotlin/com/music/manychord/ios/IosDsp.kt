@@ -113,8 +113,8 @@ class IosDeck internal constructor() {
     @Volatile var lastHighPassHz = TransitionFilterDsp.OFF_HZ; private set
     @Volatile var lastEcho = false; private set
 
-    /** Whether the tap needs to call [processPre]: widening, or Karaoke on (or ringing out). */
-    fun wantsPre(): Boolean = IosDsp.spatial || karaoke.isEnabled || karaoke.isActive
+    /** Whether the tap needs to call [processPre]: widening, Karaoke on/ringing out, or warm stems observing playhead. */
+    fun wantsPre(): Boolean = IosDsp.spatial || karaoke.isEnabled || karaoke.isActive || karaoke.hasBoundStems
 
     /** Whether the tap needs to call [processPost]: reverb (or its tail), or this deck is in a blend. */
     fun wantsPost(): Boolean =
@@ -264,6 +264,8 @@ object IosDsp {
     private const val DECKS = 4
     private val decks = Array(DECKS) { IosDeck() }
     private val taken = BooleanArray(DECKS)
+    /** Overflow decks allocated when >4 AVPlayerItems hold taps simultaneously; kept addressable by key and settings. */
+    private val overflow = mutableListOf<IosDeck>()
     private val lock = NSLock()
 
     @Volatile
@@ -272,48 +274,72 @@ object IosDsp {
     private var reverbEnabled = false
     private var reverbSettings = ReverbSettings.DEFAULT
     private var karaokeEnabled = false
-    private var karaokeLevel = 0f
+    private var karaokeLevel = 1f
+    private var karaokeSolo = false
 
     /** The playing item (as opposed to one fading in), whose deck takes the track's neural vocal. */
     @Volatile
     private var currentKey = 0L
     private var stems: VocalStems? = null
 
+    private inline fun forEachDeck(block: (IosDeck) -> Unit) {
+        decks.forEach(block)
+        lock.lock()
+        val extra = overflow.toList()
+        lock.unlock()
+        extra.forEach(block)
+    }
+
     internal fun setReverb(enabled: Boolean, settings: ReverbSettings) {
         reverbEnabled = enabled; reverbSettings = settings
-        decks.forEach { it.reverb.setTarget(enabled, settings) }
+        forEachDeck { it.reverb.setTarget(enabled, settings) }
     }
 
     internal fun setSpatial(enabled: Boolean) { spatial = enabled }
 
-    internal fun setKaraoke(enabled: Boolean, level: Float) {
-        karaokeEnabled = enabled; karaokeLevel = level
-        decks.forEach { it.karaoke.setEnabled(enabled); it.karaoke.setLevel(level) }
+    internal fun setKaraoke(enabled: Boolean, level: Float, solo: Boolean = false) {
+        karaokeEnabled = enabled
+        karaokeLevel = level
+        karaokeSolo = solo
+        forEachDeck {
+            val activeDeck = it.key != 0L && (currentKey == 0L || it.key == currentKey)
+            it.karaoke.setEnabled(enabled && activeDeck)
+            it.karaoke.setLevel(level)
+            it.karaoke.setSolo(solo)
+        }
     }
 
     /** The neural vocal of the track playing (IosPlayer), or null for none. */
     internal fun bindStems(stems: VocalStems?) {
         this.stems = stems
-        deck(currentKey)?.karaoke?.bind(stems)
+        forEachDeck { it.karaoke.bind(if (it.key != 0L && it.key == currentKey) stems else null) }
     }
 
     /** The playing item's address; from now its deck is the one the neural vocal and a [reset] belong to. */
     fun setCurrent(key: Long) {
         currentKey = key
-        deck(key)?.karaoke?.bind(stems)
+        forEachDeck {
+            val isCurrent = it.key != 0L && it.key == key
+            it.karaoke.bind(if (isCurrent) stems else null)
+            it.karaoke.setEnabled(karaokeEnabled && isCurrent)
+            it.karaoke.setLevel(karaokeLevel)
+            it.karaoke.setSolo(karaokeSolo)
+        }
     }
 
     /** A deck for the tap on the item at [key]. Main thread. */
     fun acquire(key: Long): IosDeck {
         lock.lock()
         val i = taken.indexOfFirst { !it }
-        val deck = if (i >= 0) decks[i].also { taken[i] = true } else IosDeck()
+        val deck = if (i >= 0) decks[i].also { taken[i] = true } else IosDeck().also { overflow += it }
         lock.unlock()
         deck.key = key
         deck.reset()
+        val isCurrent = currentKey == 0L || key == currentKey
         deck.reverb.setTarget(reverbEnabled, reverbSettings)
-        deck.karaoke.setEnabled(karaokeEnabled)
+        deck.karaoke.setEnabled(karaokeEnabled && isCurrent)
         deck.karaoke.setLevel(karaokeLevel)
+        deck.karaoke.setSolo(karaokeSolo)
         deck.karaoke.bind(if (key == currentKey) stems else null)
         return deck
     }
@@ -323,7 +349,7 @@ object IosDsp {
         lock.lock()
         deck.key = 0L
         val i = decks.indexOfFirst { it === deck }
-        if (i >= 0) taken[i] = false
+        if (i >= 0) taken[i] = false else overflow.remove(deck)
         lock.unlock()
     }
 
@@ -331,7 +357,10 @@ object IosDsp {
     fun deck(key: Long): IosDeck? {
         if (key == 0L) return null
         for (d in decks) if (d.key == key) return d
-        return null
+        lock.lock()
+        val found = overflow.firstOrNull { it.key == key }
+        lock.unlock()
+        return found
     }
 
     /** A seek or a new track on the playing item: its processors drop their history. */

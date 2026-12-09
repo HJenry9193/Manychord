@@ -47,12 +47,22 @@ object IosCacheCleaner {
     /** What Caches and tmp hold now, in bytes. */
     suspend fun sizeBytes(): Long = withContext(Dispatchers.IO) { roots().sumOf(::folderSize) }
 
+    suspend fun clearImageCache() {
+        val images = SingletonImageLoader.get(PlatformContext.INSTANCE)
+        images.memoryCache?.clear()
+        withContext(Dispatchers.IO) {
+            images.diskCache?.clear()
+            IosClipCache.clear()
+        }
+    }
+
     suspend fun clear() {
         val images = SingletonImageLoader.get(PlatformContext.INSTANCE)
         images.memoryCache?.clear()
         withContext(Dispatchers.IO) {
             val imageFolder = images.diskCache?.directory?.toString()?.trimEnd('/')
             images.diskCache?.clear()
+            IosClipCache.clear()
             NSURLCache.sharedURLCache.removeAllCachedResponses()
             clearStreamCache?.invoke()
             val bundleId = platform.Foundation.NSBundle.mainBundle.bundleIdentifier

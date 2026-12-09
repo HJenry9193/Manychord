@@ -1,3 +1,4 @@
+import CarPlay
 import SwiftUI
 import UIKit
 import LayaKit
@@ -7,12 +8,26 @@ import LayaKit
 final class QuickActionsAppDelegate: NSObject, UIApplicationDelegate {
     func application(
         _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        RecognitionNotifier.shared.installDelegate()
+        IosLosslessBackground.shared.register()
+        return true
+    }
+
+    func application(
+        _ application: UIApplication,
         configurationForConnecting session: UISceneSession,
         options: UIScene.ConnectionOptions
     ) -> UISceneConfiguration {
+        if session.role == .carTemplateApplication {
+            let carConfig = UISceneConfiguration(name: "CarPlayConfiguration", sessionRole: session.role)
+            carConfig.delegateClass = CarPlaySceneDelegate.self
+            return carConfig
+        }
         // A cold launch brings its action here instead of to the scene delegate.
         if let item = options.shortcutItem { QuickActions.perform(item) }
-        let config = UISceneConfiguration(name: nil, sessionRole: session.role)
+        let config = UISceneConfiguration(name: "DefaultConfiguration", sessionRole: session.role)
         config.delegateClass = QuickActionsSceneDelegate.self
         return config
     }

@@ -56,9 +56,10 @@ object RecognitionNotifier {
     /** Set by the app at launch; null where Live Activities don't exist. */
     var liveActivity: RecognitionLiveActivityHost? = null
 
-    private const val CATEGORY_RETRY = "laya.recognition.retry"
+    private const val CATEGORY_RETRY = "manychord.recognition.retry"
     internal const val ACTION_RETRY = "retry"
-    internal const val ID = "laya.recognition.result"
+    internal const val ID = "manychord.recognition.result"
+    internal const val LEGACY_ID = "laya.recognition.result"
 
     private val center get() = UNUserNotificationCenter.currentNotificationCenter()
     private var installed = false
@@ -66,10 +67,15 @@ object RecognitionNotifier {
     /** The center keeps only a weak reference to its delegate. */
     private val delegate = Delegate()
 
+    /** Sets the notification delegate at app launch so cold-start taps (recognition or lossless renewal) are never missed. */
+    fun installDelegate() {
+        center.delegate = delegate
+    }
+
     fun install() {
         if (installed) return
         installed = true
-        center.delegate = delegate
+        installDelegate()
         MainScope().launch {
             // Fetched before the call, never inside its arguments: Kotlin/Native turns the arguments before it into
             // autoreleased NSStrings, and the suspension drains their pool — a dangling pointer, a crash at launch.
@@ -162,7 +168,12 @@ private class Delegate : NSObject(), UNUserNotificationCenterDelegateProtocol {
         didReceiveNotificationResponse: UNNotificationResponse,
         withCompletionHandler: () -> Unit,
     ) {
-        if (didReceiveNotificationResponse.notification.request.identifier == RecognitionNotifier.ID) {
+        val id = didReceiveNotificationResponse.notification.request.identifier
+        if (IosLosslessReminders.handleTap(id)) {
+            withCompletionHandler()
+            return
+        }
+        if (id == RecognitionNotifier.ID || id == RecognitionNotifier.LEGACY_ID) {
             IosWidgets.perform(
                 if (didReceiveNotificationResponse.actionIdentifier == RecognitionNotifier.ACTION_RETRY) "recognize" else "recognize_open",
             )

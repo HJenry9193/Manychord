@@ -41,7 +41,7 @@ fun main() {
     DebugLog.sink = DebugLog.Sink { level, tag, message, error ->
         DesktopTrackLog.log("$tag/$level: $message" + (error?.let { " (${it.message})" } ?: ""))
     }
-    LyricsTranslation.cacheDir = DesktopMediaCache.directory.toFile()
+    LyricsTranslation.cacheDir = DesktopMediaCache.directory.toOkioPath()
     // The Spotify library both apps share, on the tokens the web player mints in JavaFX.
     SpotifyLibrary.auth = SpotifyLibrary.Auth {
         DesktopSpotifyToken.accessToken()?.let { SpotifyLibrary.Tokens(it, DesktopSpotifyToken.clientToken()) }

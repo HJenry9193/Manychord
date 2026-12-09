@@ -46,6 +46,12 @@ internal object IosSearchHistory {
 
     fun clearAddons() = saveAddon(emptyList())
 
+    /** Re-reads stored history after a backup restore replaces NSUserDefaults. */
+    fun reload() {
+        _recent.value = runCatching { json.decodeFromString(serializer, prefs.getString(KEY, "[]")) }.getOrDefault(emptyList())
+        _addonRecent.value = runCatching { json.decodeFromString(addonSerializer, prefs.getString(ADDON_KEY, "[]")) }.getOrDefault(emptyList())
+    }
+
     private fun saveAddon(value: List<String>) {
         _addonRecent.value = value
         prefs.putString(ADDON_KEY, json.encodeToString(addonSerializer, value))

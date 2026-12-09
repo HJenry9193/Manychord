@@ -3,6 +3,7 @@ package com.music.manychord.playback.karaoke
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
+import kotlin.concurrent.Volatile
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -25,10 +26,15 @@ actual class MdxSeparator actual constructor(
 
     private val runner = requireNotNull(IosKaraoke.native?.openModel(modelPath, threads)) { "ONNX model not loaded" }
 
+    @Volatile
+    private var aborted = false
+
     actual class Aborted actual constructor() : Exception()
 
-    // ponytail: ONNX Runtime's Swift API has no terminate; a started chunk always finishes.
-    actual fun abort() = Unit
+    // ONNX Runtime's Swift API has no in-flight terminate, so abort flags the chunk to stop before/after run.
+    actual fun abort() {
+        aborted = true
+    }
 
     private val fft = MixedRadixFft(N_FFT)
     private val re = FloatArray(N_FFT)
@@ -48,8 +54,11 @@ actual class MdxSeparator actual constructor(
     private val spectrum = FloatArray(4 * DIM_F * DIM_T)
 
     override fun separate(left: FloatArray, right: FloatArray, vocalLeft: FloatArray, vocalRight: FloatArray) {
+        aborted = false
         analyse(left, right)
+        if (aborted) throw Aborted()
         val ok = input.usePinned { i -> spectrum.usePinned { o -> runner.run(i.addressOf(0), o.addressOf(0)) } }
+        if (aborted) throw Aborted()
         check(ok) { "ONNX inference failed" }
         synthesise(spectrum)
         output[0].copyInto(vocalLeft, 0, N_FFT / 2, N_FFT / 2 + CHUNK)
@@ -128,8 +137,10 @@ actual class MdxSeparator actual constructor(
         }
         for (i in 0 until CHUNK + N_FFT) {
             val norm = windowSum[i]
-            output[0][i] /= norm
-            output[1][i] /= norm
+            val l = output[0][i] / norm
+            val r = output[1][i] / norm
+            output[0][i] = if (l.isFinite()) l else 0f
+            output[1][i] = if (r.isFinite()) r else 0f
         }
     }
 

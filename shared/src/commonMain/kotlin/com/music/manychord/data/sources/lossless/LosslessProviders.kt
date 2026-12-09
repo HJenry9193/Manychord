@@ -6,6 +6,7 @@ import com.music.manychord.platform.HttpRequest
 import com.music.manychord.platform.NetHttp
 import com.music.manychord.platform.ioDispatcher
 import io.ktor.http.encodeURLParameter
+import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -71,7 +72,9 @@ sealed class LosslessProvider(val id: String, val label: String, appVersion: Str
         private const val CLIENT_ID = "txNoH4kkV41MfH25"
         private const val CLIENT_KEY = "dQjy0MinCEvxi1O4UmxvxWnDjt4cgHBPw8ll6nYBk98="
         private val tokenLock = Mutex()
+        @Volatile
         private var token = ""
+        @Volatile
         private var tokenExpires = Instant.DISTANT_PAST
 
         /** Tidal's signed-out web session: search answers nothing else since 2026-11-20. */
@@ -93,8 +96,16 @@ sealed class LosslessProvider(val id: String, val label: String, appVersion: Str
         override suspend fun search(query: String, limit: Int): List<LosslessTrack> {
             val url = "$API/search/tracks?query=${query.encodeURLParameter()}&limit=$limit&offset=0" +
                 "&countryCode=US&locale=en_US&deviceType=BROWSER"
-            val (code, body) = http(url, headers = mapOf("Authorization" to "Bearer ${accessToken()}"))
-            if (code == 401) token = ""
+            var (code, body) = http(url, headers = mapOf("Authorization" to "Bearer ${accessToken()}"))
+            if (code == 401) {
+                tokenLock.withLock {
+                    token = ""
+                    tokenExpires = Instant.DISTANT_PAST
+                }
+                val retried = http(url, headers = mapOf("Authorization" to "Bearer ${accessToken()}"))
+                code = retried.first
+                body = retried.second
+            }
             val items = body?.jsonObject?.get("items")?.jsonArray ?: throw ZarzException("Tidal search failed (HTTP $code)")
             return items.mapNotNull { element ->
                 val track = element.jsonObject

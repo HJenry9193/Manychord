@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbDownOffAlt
 import androidx.compose.material.icons.rounded.Favorite
@@ -314,6 +315,7 @@ internal fun IosSongMenu(
     /** Player-only rows, like Android's showSleepTimer / onCopyLog; null hides them. */
     sleepStatus: String? = null,
     onSleepTimer: (() -> Unit)? = null,
+    onLyricsOffset: (() -> Unit)? = null,
     onCopyLog: (() -> Unit)? = null,
     onSharePlaybackLog: (() -> Unit)? = null,
     /** Player-only, one at a time like Android: back to YouTube's audio, or the way out of that. Null hides the row. */
@@ -372,6 +374,7 @@ internal fun IosSongMenu(
             song.albumId?.let { id -> Action(Icons.Rounded.Album, iosText("앨범 보기", "Open album")) { onOpenAlbum(id) } }
             song.artistId?.let { id -> Action(Icons.Rounded.Person, iosText("아티스트 보기", "Open artist")) { onOpenArtist(id) } }
             onSongInfo?.let { Action(Icons.Rounded.Info, iosText("곡 정보", "Song info"), it) }
+            onLyricsOffset?.let { Action(Icons.Rounded.Tune, iosText("가사 싱크 조절", "Lyrics timing offset"), it) }
             onSleepTimer?.let { Action(Icons.Rounded.Bedtime, iosText("취침 타이머", "Sleep timer").let { label -> sleepStatus?.let { s -> "$label · $s" } ?: label }, it) }
             Action(Icons.Rounded.Share, iosText("공유", "Share")) { shareText("https://music.youtube.com/watch?v=${song.videoId}") }
             onCopyLog?.let { Action(Icons.Rounded.BugReport, iosText("로그 복사", "Copy log"), it) }
@@ -580,8 +583,9 @@ private fun IosScrobblingGroup() {
 private fun ListenBrainzTokenDialog(onDismiss: () -> Unit) {
     var token by remember { mutableStateOf(AppSettings.listenBrainzToken.value) }
     fun save() {
-        AppSettings.setListenBrainzToken(token.trim())
-        AppSettings.setListenBrainzEnabled(token.isNotBlank())
+        val trimmed = token.trim()
+        AppSettings.setListenBrainzToken(trimmed)
+        AppSettings.setListenBrainzEnabled(trimmed.isNotBlank())
         onDismiss()
     }
     androidx.compose.material3.AlertDialog(

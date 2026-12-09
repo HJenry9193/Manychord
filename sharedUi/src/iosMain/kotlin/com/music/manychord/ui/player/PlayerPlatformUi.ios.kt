@@ -25,7 +25,16 @@ internal actual fun KeepScreenOn(enabled: Boolean) {
 }
 
 @Composable
-internal actual fun appLanguageTag(): String = com.music.manychord.data.settings.IosCustomization.language.collectAsState().value
+internal actual fun appLanguageTag(): String {
+    val overrideLang = com.music.manychord.data.settings.IosCustomization.language.collectAsState().value
+    // When the user explicitly picked Korean/English in Settings, use that; otherwise preserve the full OS language tag
+    // so non-Korean/English locales still get automatic romanization and translation into their system language.
+    return if (platform.Foundation.NSUserDefaults.standardUserDefaults.objectForKey("app_language_override") != null) {
+        overrideLang
+    } else {
+        systemLanguageTag().ifBlank { overrideLang }
+    }
+}
 
 // ponytail: iOS has no back button; the sheet dismisses by swipe. Edge-swipe back is 4b's shell job.
 @Composable

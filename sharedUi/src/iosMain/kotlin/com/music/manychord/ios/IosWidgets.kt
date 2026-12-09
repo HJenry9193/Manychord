@@ -59,7 +59,7 @@ object IosWidgets {
     var engine: AudioEngine? = null
 
     /** The commands that need no UI, run straight on the shared player when none is up. */
-    private val headless = setOf("toggle", "next", "previous", "shuffle")
+    private val headless = setOf("toggle", "next", "previous", "shuffle", "sing_toggle")
 
     internal fun publish(s: WidgetState) = host?.publish(
         s.mediaId, s.title, s.artist, s.artworkUrl, s.isPlaying, s.hasPrevious, s.hasNext, s.isLiked, s.canLike, s.shuffleEnabled,
@@ -91,6 +91,7 @@ object IosWidgets {
                     "next" -> p.next()
                     "previous" -> p.previous()
                     "shuffle" -> p.setShuffle(!com.music.manychord.data.settings.AppSettings.shuffleEnabled.value)
+                    "sing_toggle" -> com.music.manychord.playback.Karaoke.setEnabled(!com.music.manychord.playback.Karaoke.enabled.value)
                 }
             }
             return true
@@ -122,12 +123,15 @@ object IosWidgets {
         }
     }
 
-    /** laya://widget/open and laya://widget/play?v=<id>; false for any other link. */
+    /** manychord://widget/open and manychord://widget/play?v=<id> (plus legacy laya://widget/…); false for any other link. */
     fun handleUrl(url: String): Boolean {
-        val scheme = platform.Foundation.NSBundle.mainBundle.objectForInfoDictionaryKey("LayaURLScheme") as? String ?: "laya"
-        val prefix = "$scheme://widget/"
-        if (!url.startsWith(prefix)) return false
-        val rest = url.removePrefix(prefix)
+        val scheme = platform.Foundation.NSBundle.mainBundle.objectForInfoDictionaryKey("LayaURLScheme") as? String ?: "manychord"
+        val rest = when {
+            url.startsWith("$scheme://widget/") -> url.removePrefix("$scheme://widget/")
+            url.startsWith("manychord://widget/") -> url.removePrefix("manychord://widget/")
+            url.startsWith("laya://widget/") -> url.removePrefix("laya://widget/")
+            else -> return false
+        }
         when {
             rest.startsWith("play") -> rest.substringAfter("v=", "").substringBefore('&').takeIf { it.isNotEmpty() }
                 ?.let { perform("play:" + it.percentDecoded()) }

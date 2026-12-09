@@ -277,7 +277,7 @@ static NSArray<NSString *> *Kinds(void) { return @[YTMUWGKindWireGuard, YTMUWGKi
 
 - (void)offerRestart {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:WGLOC(@"WG_RESTART_TITLE", @"Restart required")
-        message:WGLOC(@"WG_RESTART_MESSAGE", @"Fully close and reopen Laya to apply this setting.") preferredStyle:UIAlertControllerStyleAlert];
+        message:WGLOC(@"WG_RESTART_MESSAGE", @"Fully close and reopen Manychord to apply this setting.") preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:WGLOC(@"WG_LATER", @"Later") style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:WGLOC(@"WG_CLOSE_NOW", @"Close app now") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         SEL suspend = NSSelectorFromString(@"suspend");

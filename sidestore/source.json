@@ -1,52 +1,44 @@
 {
-  "name": "Laya iOS · 04pril",
-  "identifier": "com.music.laya.04pril.source",
-  "subtitle": "한국어·프록시·가사 사용자화·위젯을 추가한 Laya iOS.",
-  "description": "04pril/Laya의 iOS 정식 릴리즈를 배포하는 AltStore Classic / SideStore 소스입니다. Laya 원작: impin2rex.",
-  "iconURL": "https://raw.githubusercontent.com/04pril/Laya/main/iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
-  "website": "https://github.com/04pril/Laya",
-  "sourceURL": "https://raw.githubusercontent.com/04pril/Laya/main/sidestore/source.json",
-  "tintColor": "#000000",
+  "name": "Manychord iOS",
+  "identifier": "com.music.manychord.source",
+  "subtitle": "실시간 가사·번역·발음, AI Sing, 무손실 음원, Dynamic Island & CarPlay를 지원하는 Manychord iOS.",
+  "description": "HJenry9193/Manychord의 iOS 정식 릴리즈를 배포하는 AltStore / SideStore / Feather 공식 소스입니다.",
+  "iconURL": "https://raw.githubusercontent.com/HJenry9193/Manychord/main/iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "website": "https://github.com/HJenry9193/Manychord",
+  "sourceURL": "https://raw.githubusercontent.com/HJenry9193/Manychord/main/sidestore/source.json",
+  "tintColor": "#FF4D6D",
   "apps": [
     {
-      "name": "Laya",
-      "bundleIdentifier": "com.music.laya",
-      "developerName": "04pril · Laya by impin2rex",
-      "subtitle": "한국어·프록시·가사 사용자화·위젯",
-      "localizedDescription": "Laya iOS에 한국어, 앱 내부 프록시, 가사 사용자화와 BitChord의 커스텀 위젯을 더했습니다.",
-      "iconURL": "https://raw.githubusercontent.com/04pril/Laya/main/iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
-      "tintColor": "#000000",
+      "name": "Manychord",
+      "bundleIdentifier": "com.music.manychord",
+      "developerName": "HJenry9193",
+      "subtitle": "고음질 스트리밍 · 실시간 가사 번역/발음 · AI Sing · CarPlay",
+      "localizedDescription": "YouTube Music과 무손실(Tidal/Qobuz) 연동을 기반으로 다국어 실시간 가사 자동 번역 및 발음 표기, 가사 동영상 카드 공유, AI 보컬 분리 Sing(MR/가이드/보컬 솔로), Dynamic Island & 잠금화면 실시간 가사 Live Activity, 네이티브 Apple CarPlay, Automix를 지원하는 iOS 음악 플레이어입니다.",
+      "iconURL": "https://raw.githubusercontent.com/HJenry9193/Manychord/main/iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "#FF4D6D",
       "category": "entertainment",
       "screenshots": [],
       "versions": [
         {
-          "version": "1.9.7",
-          "buildVersion": "76",
-          "date": "2026-11-29T05:36:06Z",
-          "localizedDescription": "- **LiveContainer** 안에서 Laya를 실행할 때 잠금화면·다이나믹 아일랜드를 누르면 LiveContainer가 열려 실행 중인 Laya로 돌아갑니다. 일반 설치는 그대로입니다. (#27)\n- 느린 네트워크에서 곡을 시작할 때 앱이 10초 넘게 멈추던 문제를 수정했습니다. 재생할 곡을 준비하는 작업을 화면과 분리했습니다.\n- 느린 네트워크에서 곡 시작이 빨라집니다. 음원 조각 하나가 1.5초 넘게 걸리면 다음 조각들을 동시에 받습니다. 빠른 네트워크에서는 기존과 같습니다.\n- **로그 복사**의 잠금화면 연결 정보에 어떤 앱을 열도록 지정했는지 표시합니다.\n\niOS 네이티브 테스트 6개와 iOS 릴리즈 빌드를 통과했습니다. 느린 네트워크와 LiveContainer에서의 동작은 실기기 확인이 필요합니다. Android는 변경 사항이 없어 빌드 49를 유지합니다.",
-          "downloadURL": "https://github.com/04pril/Laya/releases/download/ios-v1.9.7/Laya-1.9.7.ipa",
-          "size": 91365690,
-          "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.9.6",
-          "buildVersion": "63",
-          "date": "2026-11-25T10:56:22Z",
-          "localizedDescription": "- AAC 재생 준비 중 무손실 음원이 먼저 도착했을 때, 현재 항목이 준비되면 무손실 음원으로 전환하도록 수정했습니다.\n- 앱 프록시 설정에 뮤직비디오와 앱 내부의 움직이는 앨범 커버 영상은 iOS 재생기가 직접 받아 앱 프록시를 거치지 않는다고 안내합니다.",
-          "downloadURL": "https://github.com/04pril/Laya/releases/download/ios-v1.9.6/Laya-1.9.6.ipa",
-          "size": 91214674,
+          "version": "1.0.14",
+          "buildVersion": "15",
+          "date": "2026-12-09T13:30:00Z",
+          "localizedDescription": "- **Dynamic Island & 잠금화면 실시간 가사 Live Activity** 추가 (싱크 가사, 실시간 번역·발음, 앨범 컬러 테마, Sing 마이크 원탭 제어)\n- **네이티브 Apple CarPlay** 지원 추가 (홈/빠른 실행, 보관함/플레이리스트, 오프라인 다운로드, 실시간 재생 대기열, 지금 재생 중 좋아요·Sing·셔플·반복 제어)\n- **Android 전체 기능 iOS 완전 이식**: 25개 가사·자동 번역·한글 발음/로마자 엔진 통합, 가사 동영상(MP4) 카드 공유, 무손실 세션 만료 리마인더 알림 및 백그라운드 자동 갱신, 스트림/모션 커버 캐시 관리, 통합 JSON 백업/복원, 플레이어 전용 볼륨 HUD 억제\n- **Sing(노래방) 모드 대폭 개선**: 48kHz/96kHz Blackman-sinc 리샘플러, 무할당·무디스크 I/O HotSlot 메모리 캐시, 대기 0초 즉각 보컬 제거 + 드럼 타격감 보호, MR·가이드·보컬 솔로(Acapella) 모드\n- 전 플랫폼 버그 21건 수정 및 안정성 개선",
+          "downloadURL": "https://github.com/HJenry9193/Manychord/releases/download/v1.0.14/Manychord-1.0.14-ios.ipa",
+          "size": 94500000,
           "minOSVersion": "17.0"
         }
       ],
       "appPermissions": {
         "entitlements": [
-          "com.apple.security.application-groups"
+          "com.apple.security.application-groups",
+          "com.apple.developer.carplay-audio"
         ],
         "privacy": {
-          "NSLocalNetworkUsageDescription": "Laya finds Chromecasts and Google Cast speakers on your Wi-Fi so you can play music on them.",
-          "NSMicrophoneUsageDescription": "Laya listens through the microphone when you search by voice or recognize a song playing nearby.",
-          "NSPhotoLibraryAddUsageDescription": "Laya saves your Replay and lyrics cards to your photo library when you tap Save.",
-          "NSSpeechRecognitionUsageDescription": "Laya turns what you say into a search for songs, artists, albums and playlists."
+          "NSLocalNetworkUsageDescription": "Manychord finds Chromecasts and Google Cast speakers on your Wi-Fi so you can play music on them.",
+          "NSMicrophoneUsageDescription": "Manychord listens through the microphone when you search by voice or recognize a song playing nearby.",
+          "NSPhotoLibraryAddUsageDescription": "Manychord saves your Replay and lyrics cards and videos to your photo library when you tap Save.",
+          "NSSpeechRecognitionUsageDescription": "Manychord turns what you say into a search for songs, artists, albums and playlists."
         }
       }
     }

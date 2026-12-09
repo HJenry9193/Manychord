@@ -368,17 +368,17 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             build
 
-      # installd rejects a bundle with no signature; Sideloadly/AltStore re-sign it.
+      # installd rejects a bundle with no signature; Sideloadly/AltStore/SideStore re-sign it.
       - name: Ad-hoc sign
         run: |
-          APP=build/dd/Build/Products/Release-iphoneos/Laya.app
+          APP=build/dd/Build/Products/Release-iphoneos/Manychord.app
           find "$APP" -type d -empty -delete
           # Embedded frameworks (ONNX Runtime, Google Cast) are signed before the bundle that contains them.
           for f in "$APP"/Frameworks/*.framework; do [ -e "$f" ] && codesign --force --sign - --timestamp=none "$f"; done
           # The widgets extension, then the app, with the App Group they share: an unsigned build carries no
           # entitlements, and a re-signing sideloader only sets up the groups it finds here.
           codesign --force --sign - --timestamp=none --generate-entitlement-der \
-            --entitlements iosApp/LayaWidgets/LayaWidgets.entitlements "$APP/PlugIns/LayaWidgets.appex"
+            --entitlements iosApp/LayaWidgets/LayaWidgets.entitlements "$APP/PlugIns/ManychordWidgets.appex"
           codesign --force --sign - --timestamp=none --generate-entitlement-der \
             --entitlements iosApp/iosApp/iosApp.entitlements "$APP"
           codesign --verify --strict --verbose=2 "$APP"
@@ -389,8 +389,8 @@ jobs:
       - name: Package .ipa
         run: |
           mkdir -p dist build/ipa/Payload
-          cp -R build/dd/Build/Products/Release-iphoneos/Laya.app build/ipa/Payload/
-          cd build/ipa && zip -qry "../../dist/Laya-${{ steps.version.outputs.value }}-ios.ipa" Payload
+          cp -R build/dd/Build/Products/Release-iphoneos/Manychord.app build/ipa/Payload/
+          cd build/ipa && zip -qry "../../dist/Manychord-${{ steps.version.outputs.value }}-ios.ipa" Payload
 
       - uses: actions/upload-artifact@v4
         with:
@@ -418,13 +418,14 @@ jobs:
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
 
-      - name: Draft the release
+      - name: Publish the release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: Manychord ${{ github.ref_name }}
-          draft: true
+          draft: false
+          generate_release_notes: true
           files: dist/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

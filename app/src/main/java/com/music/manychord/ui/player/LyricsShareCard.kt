@@ -95,6 +95,7 @@ internal suspend fun lyricsCardPainter(
 ): LyricsCardPainter = withContext(Dispatchers.Default) {
     val type = Fonts(context)
     val cover = card.artworkUrl?.let { loadBitmap(context, it) }
+        ?: card.backdrop?.asAndroidBitmap()?.copy(Bitmap.Config.ARGB_8888, false)
     val layout = if (story) {
         layoutStory(context, type, card, cover, showLogo, transparent)
     } else {

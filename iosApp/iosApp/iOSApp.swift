@@ -17,7 +17,15 @@ struct iOSApp: App {
         IosNative.shared.host = Self.customization
         IosKaraoke.shared.native = KaraokeNativeImpl()
         IosAutomix.shared.native = AutomixNativeImpl()
+        IosLyricsVideo.shared.native = LyricsVideoNativeImpl()
         _ = iOSApp.castNative // statics are lazy
+        MainViewControllerKt.bootstrapIosRuntime(
+            engine: iOSApp.audioEngine,
+            cast: iOSApp.castNative,
+            registerTidalHls: { playlist, segments, headers in
+                TidalHlsServer.shared.register(playlist: playlist, segments: segments, headers: headers)
+            }
+        )
         // Home-screen widgets: what they draw, and where their buttons' intents land. The engine goes along
         // so a widget tap that background-launched the app can play with no UI (iOS refuses to bring one up).
         IosWidgets.shared.host = WidgetHostImpl()
@@ -30,6 +38,9 @@ struct iOSApp: App {
         let liveActivity = RecognitionLiveActivityImpl()
         liveActivity.end()
         RecognitionNotifier.shared.liveActivity = liveActivity
+        let lyricsActivity = LyricsLiveActivityImpl()
+        lyricsActivity.end()
+        IosLyricsLiveActivity.shared.host = lyricsActivity
     }
 
     var body: some Scene {

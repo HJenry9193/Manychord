@@ -50,7 +50,7 @@ internal suspend fun copyTrackLog(song: Song): Int {
 }
 
 internal fun sharePlaybackLog(text: String): Boolean {
-    val path = NSTemporaryDirectory() + "Laya-playback-${currentTimeMillis()}.txt"
+    val path = NSTemporaryDirectory() + "Manychord-playback-${currentTimeMillis()}.txt"
     val bytes = text.encodeToByteArray()
     if (bytes.isEmpty()) return false
     val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }

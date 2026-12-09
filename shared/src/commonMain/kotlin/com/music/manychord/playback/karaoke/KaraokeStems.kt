@@ -11,6 +11,7 @@ import okio.FileHandle
 import okio.FileSystem
 import okio.Path
 import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicIntArray
 import kotlin.math.PI
 import kotlin.math.abs
@@ -95,7 +96,12 @@ object KaraokeStems {
     private var started = false
     private var separator: MdxSeparator? = null
     private var idleSince = 0L
+
+    @Volatile
     private var separatorFailedAt = 0L
+
+    internal val isSeparatorFailed: Boolean
+        get() = separatorFailedAt != 0L && nanoTime() - separatorFailedAt < RELEASE_AFTER_NANOS
 
     /** Where the songs' separated audio is cached; see [install]. */
     @Volatile
@@ -135,11 +141,15 @@ object KaraokeStems {
         return stems
     }
 
-    /** The song playing is now [track]: every other song's stems, and their files, go. From any thread. */
-    fun retainOnly(track: String?) {
+    /**
+     * Retains stems for the active [tracks] (including an outgoing or pre-buffered crossfade track)
+     * and releases every other song's stems and temporary files. From any thread.
+     */
+    fun retainOnly(vararg tracks: String?) {
+        val keep = tracks.filterNotNull().toSet()
         synchronized(guard) {
             for (stems in live.values) {
-                if (stems.track == track) continue
+                if (stems.track in keep) continue
                 live.remove(stems.key)
                 stems.retire()
                 retired.addLast(stems)
@@ -157,8 +167,8 @@ object KaraokeStems {
         synchronized(guard) {
             if (started) return
             started = true
-            startKaraokeThread("LayaKaraoke", lowPriority = true, body = ::loop)
-            startKaraokeThread("LayaKaraokeAlign", lowPriority = false, body = ::alignLoop)
+            startKaraokeThread("ManychordKaraoke", lowPriority = true, body = ::loop)
+            startKaraokeThread("ManychordKaraokeAlign", lowPriority = false, body = ::alignLoop)
         }
     }
 
@@ -186,7 +196,18 @@ object KaraokeStems {
     private fun alignLoop() {
         while (true) {
             runCatching {
-                for (stems in live.values) if (stems.captured) stems.align()
+                val now = nanoTime()
+                var freshest: TrackStems? = null
+                for (stems in live.values) {
+                    if (stems.captured) stems.align()
+                    stems.prefetchHot()
+                    if (now - stems.lastSeen <= ACTIVE_NANOS &&
+                        (freshest == null || stems.lastSeen > freshest.lastSeen)
+                    ) {
+                        freshest = stems
+                    }
+                }
+                Karaoke.reportProgress(freshest?.windowProgress() ?: 0f)
                 val (stems, index) = running ?: return@runCatching
                 if (!stems.wants(index)) separator?.abort()
             }.onFailure { AnalysisLog.warn("Karaoke alignment failed", it) }
@@ -265,6 +286,10 @@ class TrackStems internal constructor(
     override var sampleRate = 0
         private set
 
+    override val separationFailed: Boolean
+        get() = !KaraokeModel.installed || KaraokeStems.isSeparatorFailed ||
+            (sampleRate == 0 && openFailedAt != 0L)
+
     @Volatile
     internal var lastSeen = nanoTime()
 
@@ -336,8 +361,23 @@ class TrackStems internal constructor(
     @Volatile
     private var closed = false
 
-    // Audio-thread scratch for reading slots back.
-    private var readBuffer = ByteArray(0)
+    /**
+     * Lock-free direct-mapped Seqlock RAM cache (`HOT_SLOTS = 8`, ~46 s of stereo vocal) so
+     * [read] on the realtime audio thread performs zero disk I/O syscalls and zero allocations.
+     */
+    private class HotSlot(span: Int) {
+        val seq = AtomicInt(0)
+        @Volatile
+        var slotIndex = -1
+        val vocalLeft = ShortArray(span)
+        val vocalRight = ShortArray(span)
+    }
+
+    private val hotWriteLock = SynchronizedObject()
+
+    @Volatile
+    private var hotSlots: Array<HotSlot> = emptyArray()
+    private var prefetchScratch = ByteArray(0)
 
     override fun observe(frame: Long) {
         playhead = frame
@@ -375,8 +415,8 @@ class TrackStems internal constructor(
 
     override fun read(frame: Long, frames: Int, into: FloatArray): Boolean {
         val g = segmentFrames.toLong()
-        val store = store
-        if (!aligned || g == 0L || store == null || closed || into.size < frames * 2) return false
+        val slots = hotSlots
+        if (!aligned || g == 0L || slots.isEmpty() || closed || into.size < frames * 2) return false
         val island = alignedIsland + 1
         val start = frame + offset
         val end = start + frames
@@ -387,21 +427,92 @@ class TrackStems internal constructor(
         for (k in first..last) if (done.loadAt(k.toInt()) != island) return false
         into.fill(0f, 0, frames * 2)
         for (k in first..last) {
+            val kInt = k.toInt()
+            val slot = slots[kInt and HOT_SLOT_MASK]
+            val seq1 = slot.seq.load()
+            if ((seq1 and 1) != 0 || slot.slotIndex != kInt) return false
             val slotStart = k * g - fade
             val from = max(start, slotStart)
             val to = min(end, slotStart + span)
-            if (to <= from) continue
-            val count = (to - from).toInt()
-            val bytes = count * BYTES_PER_FRAME
-            if (readBuffer.size < bytes) readBuffer = ByteArray(bytes * 2)
-            if (!store.read(k.toInt(), (from - slotStart).toInt(), count, readBuffer)) return false
-            val target = ((from - start) * 2).toInt()
-            for (i in 0 until count) {
-                into[target + 2 * i] += shortAt(readBuffer, 6 * i) / SCALE
-                into[target + 2 * i + 1] += shortAt(readBuffer, 6 * i + 2) / SCALE
+            if (to > from) {
+                val count = (to - from).toInt()
+                val srcOffset = (from - slotStart).toInt()
+                val target = ((from - start) * 2).toInt()
+                val vl = slot.vocalLeft
+                val vr = slot.vocalRight
+                if (srcOffset < 0 || srcOffset + count > vl.size) return false
+                for (i in 0 until count) {
+                    into[target + 2 * i] += vl[srcOffset + i] / SCALE
+                    into[target + 2 * i + 1] += vr[srcOffset + i] / SCALE
+                }
             }
+            if (slot.seq.load() != seq1 || done.loadAt(kInt) != island) return false
         }
         return true
+    }
+
+    private fun publishHotSlot(index: Int, slotBytes: ByteArray) {
+        val slots = hotSlots
+        if (slots.isEmpty() || slotBytes.size < span * BYTES_PER_FRAME) return
+        synchronized(hotWriteLock) {
+            val slot = slots[index and HOT_SLOT_MASK]
+            slot.seq.addAndFetch(1) // odd -> writer active
+            slot.slotIndex = -1
+            val vl = slot.vocalLeft
+            val vr = slot.vocalRight
+            for (n in 0 until span) {
+                val base = n * BYTES_PER_FRAME
+                vl[n] = shortAt(slotBytes, base)
+                vr[n] = shortAt(slotBytes, base + 2)
+            }
+            slot.slotIndex = index
+            slot.seq.addAndFetch(1) // even -> published
+        }
+    }
+
+    /** Prefetches separated disk segments around [playhead] into [hotSlots] off the audio thread. */
+    internal fun prefetchHot() {
+        val store = store ?: return
+        val slots = hotSlots
+        val g = segmentFrames.toLong()
+        if (closed || playhead < 0 || g == 0L || slots.isEmpty()) return
+        val center = (position() - KaraokeStems.CROSSFADE_FRAMES).floorDiv(g).coerceIn(0L, segmentCount - 1L).toInt()
+        val from = (center - 1).coerceAtLeast(0)
+        val to = min(segmentCount - 1, from + HOT_SLOTS - 1)
+        val neededBytes = span * BYTES_PER_FRAME
+        for (k in from..to) {
+            if (done.loadAt(k) == 0) continue
+            val slot = slots[k and HOT_SLOT_MASK]
+            if ((slot.seq.load() and 1) == 0 && slot.slotIndex == k) continue
+            synchronized(hotWriteLock) {
+                if ((slot.seq.load() and 1) == 0 && slot.slotIndex == k) return@synchronized
+                if (prefetchScratch.size < neededBytes) prefetchScratch = ByteArray(neededBytes)
+                if (store.read(k, 0, span, prefetchScratch)) {
+                    slot.seq.addAndFetch(1)
+                    slot.slotIndex = -1
+                    val vl = slot.vocalLeft
+                    val vr = slot.vocalRight
+                    for (n in 0 until span) {
+                        val base = n * BYTES_PER_FRAME
+                        vl[n] = shortAt(prefetchScratch, base)
+                        vr[n] = shortAt(prefetchScratch, base + 2)
+                    }
+                    slot.slotIndex = k
+                    slot.seq.addAndFetch(1)
+                }
+            }
+        }
+    }
+
+    /** Fraction (0..1) of the urgent playhead window already separated. */
+    internal fun windowProgress(): Float {
+        if (closed || playhead < 0 || segmentFrames == 0 || segmentCount <= 0) return 0f
+        val range = window()
+        val total = range.last - range.first + 1
+        if (total <= 0) return 0f
+        var ready = 0
+        for (k in range) if (done.loadAt(k) != 0) ready++
+        return ready.toFloat() / total.toFloat()
     }
 
     // ---- worker side ----
@@ -437,6 +548,7 @@ class TrackStems internal constructor(
             return
         }
         store = opened
+        hotSlots = Array(HOT_SLOTS) { HotSlot(span) }
         done = AtomicIntArray(segmentCount)
         segmentFrames = g
         sampleRate = rate
@@ -569,10 +681,8 @@ class TrackStems internal constructor(
         right44.copyInto(inRight, 0, chunkStart, chunkStart + available)
         var chunkPeak = 0f
         for (i in 0 until chunk) chunkPeak = max(chunkPeak, max(abs(inLeft[i]), abs(inRight[i])))
-        // UVR normalises the whole track to its peak before separating. The
-        // whole track isn't known yet, so the loudest seen so far stands in.
-        peak = max(peak, chunkPeak)
-        val scale = max(peak, MIN_PEAK)
+        // Per-chunk peak normalisation: keeps MDX-Net scale-invariant regardless of seek order.
+        val scale = max(chunkPeak, MIN_PEAK)
         for (i in 0 until chunk) {
             inLeft[i] /= scale
             inRight[i] /= scale
@@ -612,8 +722,10 @@ class TrackStems internal constructor(
             putShort(slot, n * BYTES_PER_FRAME + 4, quantise(0.5f * (left[source] + right[source])))
         }
         if (closed || !store.write(index, slot)) return
+        publishHotSlot(index, slot)
         done.storeAt(index, sessionIsland + 1)
         failedAt.remove(index)
+        Karaoke.reportProgress(windowProgress())
         AnalysisLog.warn(
             "karaoke $key segment $index: decode ${(decoded - started) / 1_000_000} ms, " +
                 "model ${(inferred - decoded) / 1_000_000} ms, total ${(nanoTime() - started) / 1_000_000} ms " +
@@ -724,6 +836,7 @@ class TrackStems internal constructor(
         }
         offset = near + shift
         alignedIsland = island - 1
+        prefetchHot()
         aligned = true
     }
 
@@ -772,9 +885,15 @@ class TrackStems internal constructor(
         audio.close()
         store?.close()
         store = null
+        hotSlots = emptyArray()
+        prefetchScratch = ByteArray(0)
     }
 
     private companion object {
+        /** Direct-mapped power-of-two hot slot ring (~46 s of stereo vocal in RAM, zero audio-thread I/O). */
+        const val HOT_SLOTS = 8
+        const val HOT_SLOT_MASK = HOT_SLOTS - 1
+
         /** Room for the resampler's kernel at the region's edges. */
         const val RESAMPLER_MARGIN = 64
 
@@ -944,6 +1063,12 @@ internal class TrackAudio(private val factory: () -> PcmStream?) : AutoCloseable
                 val decoded = bufferStart + bufferFrames
                 if (durationFrames > 0 && decoded < durationFrames * 98 / 100) {
                     // Ended early: the bytes behind it aren't there yet.
+                    runCatching { source.close() }
+                    stream = null
+                    return false
+                }
+                if (durationFrames <= 0 && decoded <= from) {
+                    // Unknown container length and nothing decoded at/after [from] yet: retry once more bytes arrive.
                     runCatching { source.close() }
                     stream = null
                     return false

@@ -7,8 +7,8 @@ import Foundation
 /// Addon CDNs (Cloudflare on tracks.monochrome.st) answer HTTP 429 to anything more.
 final class StreamCache {
     static let shared = StreamCache()
-    /// AppSettings.DEFAULT_CACHE_LIMIT_BYTES: Android's default audio cache size.
-    static let capBytes: Int64 = 512 << 20
+    /// AppSettings.DEFAULT_CACHE_LIMIT_BYTES: Android's default audio cache size; updated live by IosSongCache.
+    private var capBytes: Int64 = 512 << 20
 
     /// All download state lives on this queue; readers on other threads go through the entry's lock.
     fileprivate let queue = DispatchQueue(label: "laya.stream-cache")
@@ -59,8 +59,17 @@ final class StreamCache {
         entries = entries.filter { inUse.contains($0.value.path) }
     }
 
+    /// Updates the disk budget (`Int64.max` = unlimited) and immediately evicts any idle files over the new cap.
+    func setLimit(_ bytes: Int64) {
+        lock.lock()
+        capBytes = max(64 << 20, bytes)
+        evict()
+        lock.unlock()
+    }
+
     /// Oldest files out until the folder fits the cap; files a reader holds are kept. Called with `lock` held.
     private func evict() {
+        if capBytes == Int64.max { return }
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
         // The cached files only: a length record (.len) is tiny and goes with its file below.
         let files = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys)) ?? [])
@@ -71,7 +80,7 @@ final class StreamCache {
         }.sorted { $0.date < $1.date }
         var total = info.reduce(0) { $0 + $1.size }
         let inUse = Set(entries.values.filter { $0.inUse }.map { $0.path })
-        while total > Self.capBytes, !info.isEmpty {
+        while total > capBytes, !info.isEmpty {
             let old = info.removeFirst()
             if inUse.contains(old.url) { continue }
             try? FileManager.default.removeItem(at: old.url)

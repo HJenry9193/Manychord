@@ -466,11 +466,13 @@ internal fun DesktopSongMenu(
                 val karaokeOn by Karaoke.enabled.collectAsState()
                 val karaokeMono by Karaoke.unavailable.collectAsState()
                 val karaokeLevel by Karaoke.level.collectAsState()
+                val karaokeSolo by Karaoke.solo.collectAsState()
                 DesktopMenuRow(
                     icon = LayaIcons.KaraokeMic,
                     label = DesktopStrings["sing_along", "Sing along"],
                     value = when {
                         karaokeMono -> DesktopStrings["karaoke_mono_short", "Mono track"]
+                        karaokeOn && karaokeSolo -> "Vocal ${(karaokeLevel * 100).roundToInt()}%"
                         karaokeOn -> "${(karaokeLevel * 100).roundToInt()}%"
                         else -> ""
                     },

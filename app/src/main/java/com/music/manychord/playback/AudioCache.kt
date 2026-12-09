@@ -1185,6 +1185,15 @@ object AudioCache {
         upstreamFactory = factory
     }
 
+    /**
+     * DataSource factory and URI for [videoId]'s YouTube Opus rendition, used by Lyrics Share Video
+     * export so clipped audio reads cached bytes immediately or resolves missing ranges on demand.
+     */
+    fun opusShareSource(videoId: String): Pair<DataSource.Factory, Uri>? {
+        val upstream = upstreamFactory ?: return null
+        return cacheFactory(upstream) to Uri.parse(AutomixAnalysisSource.opusUri(videoId))
+    }
+
     private var job: Job? = null
     private var pendingQueue: List<String> = emptyList()
 

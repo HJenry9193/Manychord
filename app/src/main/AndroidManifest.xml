@@ -255,9 +255,9 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="laya"
-                    android:host="party" />
+                <data android:scheme="manychord" />
+                <data android:scheme="laya" />
+                <data android:host="party" />
             </intent-filter>
 
             <!--

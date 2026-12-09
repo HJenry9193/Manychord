@@ -122,11 +122,7 @@ class LayaApplication : Application(), SingletonImageLoader.Factory {
             AppCompatDelegate.setApplicationLocales(androidx.core.os.LocaleListCompat.forLanguageTags(language))
         }
         registerShortcuts()
-        com.music.manychord.data.sources.LosslessReminderAlarms.install(
-            this,
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
-        )
-        LyricsTranslation.cacheDir = cacheDir
+        LyricsTranslation.cacheDir = cacheDir.toOkioPath()
         // PlaybackService shares this process, so seeding the cookie here means
         // stream resolution is authenticated from the first play onwards.
         authStore = AuthStore(this)
@@ -254,6 +250,12 @@ class LayaApplication : Application(), SingletonImageLoader.Factory {
         // The public "apps open right now" count; see Presence.
         com.music.manychord.data.presence.AndroidPresence.install(this)
         backgroundInit.join()
+        // Install LosslessReminderAlarms AFTER backgroundInit has wired LosslessStore.read/write
+        // and reloaded session expiry timestamps (BUG-8).
+        com.music.manychord.data.sources.LosslessReminderAlarms.install(
+            this,
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
+        )
     }
 
     /**

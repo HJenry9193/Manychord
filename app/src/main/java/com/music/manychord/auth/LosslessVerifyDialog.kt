@@ -56,10 +56,15 @@ import kotlinx.coroutines.launch
 @Composable
 fun LosslessVerifyDialog(provider: LosslessProvider, onDone: () -> Unit) {
     val appContext = LocalContext.current.applicationContext
-    DisposableEffect(Unit) {
+    val bypassWireGuard = remember {
+        com.music.manychord.data.Http.configuredRoute.kind == com.music.manychord.data.AppProxyKind.WIREGUARD_LOCAL
+    }
+    DisposableEffect(bypassWireGuard) {
         onDispose {
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
-                runCatching { AppProxyWebView.prepare(appContext) }
+            if (bypassWireGuard) {
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                    runCatching { AppProxyWebView.prepare(appContext) }
+                }
             }
         }
     }
@@ -81,9 +86,12 @@ private fun LosslessVerificationAttempt(provider: LosslessProvider, onDone: () -
     var failure by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(provider) {
-        // Tidal & Qobuz verification pages must bypass WireGuard / app-local proxies
-        // so browser challenges and redirects succeed over the direct connection.
-        AppProxyWebView.clearProxyOverride(context)
+        // Bypass only the app-local WireGuard tunnel (matching NetHttp's WireGuard-only bypass),
+        // keeping the browser challenge and ZarzSession API calls on the exact same egress IP
+        // when the user configured a real HTTP/HTTPS/SOCKS5 proxy.
+        if (com.music.manychord.data.Http.configuredRoute.kind == com.music.manychord.data.AppProxyKind.WIREGUARD_LOCAL) {
+            AppProxyWebView.clearProxyOverride(context)
+        }
         runCatching { provider.session.verificationUrl() }
             .onSuccess { if (it.isEmpty()) onDone() else url = it }
             .onFailure {

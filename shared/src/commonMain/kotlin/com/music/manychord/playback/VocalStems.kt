@@ -12,6 +12,10 @@ interface VocalStems {
     /** The rate the vocal is separated at; a sink at any other rate can't use it. */
     val sampleRate: Int
 
+    /** True when neural separation cannot run for this track (missing model or failed decode/session). */
+    val separationFailed: Boolean
+        get() = false
+
     /** The sink has reached [frame]: separate around here, drop what is far behind. */
     fun observe(frame: Long)
 

@@ -234,6 +234,7 @@ fun SettingsScreen(
     val fullBleedArtwork by AppSettings.fullBleedArtwork.collectAsStateWithLifecycle()
     val legacyMeshGradient by AppSettings.legacyMeshGradient.collectAsStateWithLifecycle()
     val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
+    val liveActivityLyrics by AppSettings.liveActivityLyrics.collectAsStateWithLifecycle()
     val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
     val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
@@ -1099,6 +1100,25 @@ fun SettingsScreen(
             // sources are third-party services being reached on the user's
             // connection — which is the part worth being able to narrow.
             if (syncedLyrics) {
+                val liveLyricsTitle = stringResource(Res.string.live_activity_lyrics)
+                row(liveLyricsTitle, "lyrics", "live activity", "dynamic island", "lock screen", available = host.hasLiveActivityLyrics) {
+                    SettingsRow(
+                        icon = Icons.AutoMirrored.Rounded.Notes,
+                        title = liveLyricsTitle,
+                        subtitle = stringResource(Res.string.live_activity_lyrics_subtitle),
+                        trailing = {
+                            Switch(
+                                checked = liveActivityLyrics,
+                                onCheckedChange = AppSettings::setLiveActivityLyrics,
+                                colors = SwitchDefaults.colors(
+                                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                    checkedBorderColor = MaterialTheme.colorScheme.primary,
+                                ),
+                            )
+                        },
+                        onClick = { AppSettings.setLiveActivityLyrics(!liveActivityLyrics) },
+                    )
+                }
                 val lyricsBlurTitle = stringResource(Res.string.blur_unfocused_lyrics)
                 row(lyricsBlurTitle, "lyrics", "blur", available = onPlayerPreferences == null) {
                     SettingsRow(
@@ -1364,7 +1384,7 @@ fun SettingsScreen(
         val cacheLimitLabel = if (cacheUnlimited) unlimitedLabel else formatCacheSize(cacheLimitMb)
         if (host.hasSongCache && show(SettingsCategory.STORAGE)) SearchableSettingsGroup(search, header = if (searching) stringResource(Res.string.storage) else null) {
             val showCacheFolderTitle = stringResource(Res.string.show_cache_folder)
-            row(showCacheFolderTitle, "cache", "cached songs", "library", "folder") {
+            row(showCacheFolderTitle, "cache", "cached songs", "library", "folder", available = host.hasCacheFolder) {
                 SettingsRow(
                     icon = Icons.Rounded.Cached,
                     title = showCacheFolderTitle,
@@ -1664,6 +1684,12 @@ fun SettingsScreen(
                     },
                     onClick = { AppSettings.setSmartVersionAlignment(!smartVersionAlignment) },
                 )
+            }
+        }
+
+        if (host.appUpdateRow != null && (searching || category == null)) SearchableSettingsGroup(search) {
+            host.appUpdateRow?.let { appUpdateRow ->
+                row("Update", "update", "version", "release", "github") { appUpdateRow() }
             }
         }
 

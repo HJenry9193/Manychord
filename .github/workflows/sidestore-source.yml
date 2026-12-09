@@ -37,15 +37,15 @@ jobs:
           echo "::notice::$tag is a draft or prerelease; only regular releases enter this source"
           exit 0
         fi
-        name=$(gh release view "$tag" --json assets -q '.assets[].name | select(startswith("Laya-") and endswith(".ipa"))' | head -1)
+        name=$(gh release view "$tag" --json assets -q '.assets[].name | select((startswith("Manychord-") or startswith("Laya-")) and endswith(".ipa"))' | head -1)
         if [ -z "$name" ]; then
-          echo "::notice::$tag has no primary Laya IPA; re-run once the release carries one"
+          echo "::notice::$tag has no primary Manychord IPA; re-run once the release carries one"
           exit 0
         fi
         gh release download "$tag" -p "$name" -O app.ipa
         # Version and build come from the IPA itself, so SideStore compares against exactly what installs.
         # SideStore treats the first entry as the latest, so the list is kept newest first even when an older tag is re-added.
-        unzip -p app.ipa 'Payload/Laya.app/Info.plist' > Info.plist
+        unzip -p app.ipa 'Payload/Manychord.app/Info.plist' > Info.plist 2>/dev/null || unzip -p app.ipa 'Payload/Laya.app/Info.plist' > Info.plist
         read -r ver build minos < <(python3 -c "import plistlib;p=plistlib.load(open('Info.plist','rb'));print(p['CFBundleShortVersionString'],p['CFBundleVersion'],p.get('MinimumOSVersion','16.0'))")
         # Only the release notes' iOS section (a "## ... iOS" / "### ... iOS" heading, up to the next heading);
         # without an iOS heading, use the complete release notes.

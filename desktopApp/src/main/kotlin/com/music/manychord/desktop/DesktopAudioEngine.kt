@@ -2013,6 +2013,7 @@ class DesktopPlaybackEngine(
         if (rate <= 0) return
         track.karaoke.setEnabled(karaokeEnabled)
         track.karaoke.setLevel(Karaoke.level.value)
+        track.karaoke.setSolo(Karaoke.solo.value)
         track.karaoke.process(block, count, track.karaokeFrame * 1_000_000 / rate)
         track.karaokeFrame += count / format.channels.coerceAtLeast(1)
     }

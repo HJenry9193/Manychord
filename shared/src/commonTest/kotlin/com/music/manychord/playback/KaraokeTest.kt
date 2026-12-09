@@ -213,4 +213,24 @@ class KaraokeTest {
         }
         assertTrue(sqrt(output.sumOf { it.toDouble() * it }) > 0)
     }
+
+    @Test
+    fun `solo mode isolates the centred vocal and attenuates the band around it`() {
+        val processor = KaraokeProcessor().apply {
+            configure(rate, 2)
+            setEnabled(true)
+            setSolo(true)
+            setLevel(1f)
+        }
+        val frames = rate * 2
+        val input = mix(frames)
+        val output = input.copyOf()
+        processor.run(output)
+
+        val settled = rate / 2
+        val vocalChange = level(output, 0, 440.0, settled) - level(input, 0, 440.0, settled)
+        val guitarDrop = level(input, 0, 1000.0, settled) - level(output, 0, 1000.0, settled)
+        assertTrue(abs(vocalChange) < 2.0, "solo vocal moved $vocalChange dB")
+        assertTrue(guitarDrop > 20.0, "solo mode attenuated hard-left guitar by only $guitarDrop dB")
+    }
 }

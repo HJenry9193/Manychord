@@ -157,8 +157,9 @@ private fun IosLosslessVerificationAttempt(provider: LosslessProvider, onClose: 
     }
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(provider) {
-        // The app's URLSession proxy hooks do not configure WebKit.
-        if (IosNative.host?.configureBrowser(webView.configuration.websiteDataStore) == false) {
+        // Bypasses app-local WireGuard so Turnstile / Zarz verification uses the device's direct IP
+        // (matching ZarzSession's HTTP requests), while preserving external proxies and fail-closed blocking.
+        if (IosNative.host?.configureVerificationBrowser(webView.configuration.websiteDataStore) == false) {
             failure = proxyUnavailable
             return@LaunchedEffect
         }

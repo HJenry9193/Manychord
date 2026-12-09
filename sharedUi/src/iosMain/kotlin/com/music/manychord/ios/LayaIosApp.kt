@@ -172,6 +172,7 @@ import com.music.manychord.ui.replay.cmp.ReplayStoryPage
 import com.music.manychord.ui.replay.cmp.cards
 import com.music.manychord.ui.replay.cmp.rememberReplayState
 import com.music.manychord.ui.share.LocalImageSharer
+import com.music.manychord.ui.share.LocalVideoSharer
 import com.music.manychord.data.stats.ReplayPeriod
 import com.music.manychord.ui.screens.LibraryLink
 import com.music.manychord.ui.screens.SPOTIFY_BROWSE_ID
@@ -518,6 +519,7 @@ fun LayaIosApp(engine: AudioEngine, onStatusBarLight: (Boolean) -> Unit = {}) {
                     command == "previous" -> player.previous()
                     command == "like" -> player.song?.takeIf { signedIn && it.localUri == null }?.let { toggleLike(it.videoId) }
                     command == "shuffle" -> player.setShuffle(!AppSettings.shuffleEnabled.value)
+                    command == "sing_toggle" -> com.music.manychord.playback.Karaoke.setEnabled(!com.music.manychord.playback.Karaoke.enabled.value)
                     command == "open" -> if (player.song != null) nowPlayingOpen = true
                     // The app icon's quick action.
                     command == "search" -> {
@@ -552,6 +554,7 @@ fun LayaIosApp(engine: AudioEngine, onStatusBarLight: (Boolean) -> Unit = {}) {
     var playlistTarget by remember { mutableStateOf<Song?>(null) }
     var infoTarget by remember { mutableStateOf<Song?>(null) }
     var sleepPicker by remember { mutableStateOf(false) }
+    var lyricsOffsetOpen by remember { mutableStateOf(false) }
     var testSheet by remember { mutableStateOf<String?>(null) } // only set by the LAYA_OPEN=player-output|pipeline hook
     // Replay (Android's MainActivity): the page is a route, the stories and the share sheet draw over everything.
     var replayLandingPage by remember { mutableStateOf(ReplayStoryPage.INTRO) }
@@ -829,7 +832,69 @@ fun LayaIosApp(engine: AudioEngine, onStatusBarLight: (Boolean) -> Unit = {}) {
         }
     }
 
-    // Test hooks: SIMCTL_CHILD_LAYA_ADDON=<url> installs that addon; SIMCTL_CHILD_LAYA_ADDON_PLAY=<query> then
+    // Suppress iOS's native side volume HUD ONLY while the full-screen player UI is open (matching Android's MainActivity).
+    val suppressVolumeHud = nowPlayingOpen && song != null
+    DisposableEffect(suppressVolumeHud) {
+        engine.setSuppressVolumeHud(suppressVolumeHud)
+        onDispose { if (suppressVolumeHud) engine.setSuppressVolumeHud(false) }
+    }
+
+    // Dynamic Island & Lock Screen realtime synced lyrics Live Activity (ActivityKit).
+    val liveActivityEnabled by AppSettings.liveActivityLyrics.collectAsState()
+    val autoTranslateLyrics by AppSettings.lyricsAutoTranslate.collectAsState()
+    val autoRomanizeLyrics by AppSettings.lyricsAutoRomanize.collectAsState()
+    val translationLang by AppSettings.translationLanguage.collectAsState()
+    val lyricsOffsetMs by AppSettings.lyricsOffsetMs.collectAsState()
+    val alignOffsetMs by IosLyricsAlign.offsetMs.collectAsState()
+    val singEnabled by com.music.manychord.playback.Karaoke.enabled.collectAsState()
+    var liveCompanionLines by remember(song?.videoId, lyrics) { mutableStateOf<List<String>?>(null) }
+    LaunchedEffect(song?.videoId, lyrics, autoTranslateLyrics, autoRomanizeLyrics, translationLang) {
+        val currentSong = song
+        val currentLines = lyrics
+        liveCompanionLines = if (currentSong != null && !currentLines.isNullOrEmpty() && (autoTranslateLyrics || autoRomanizeLyrics)) {
+            IosLyricsLiveActivity.resolveCompanionLines(
+                song = currentSong,
+                lines = currentLines,
+                durationMs = player.durationMs,
+                autoTranslate = autoTranslateLyrics,
+                autoRomanize = autoRomanizeLyrics,
+                languageOverride = translationLang,
+            )
+        } else {
+            null
+        }
+    }
+    LaunchedEffect(
+        song?.videoId,
+        lyrics,
+        liveCompanionLines,
+        player.isPlaying,
+        player.isLoading,
+        liveActivityEnabled,
+        syncedLyrics,
+        lyricsOffsetMs,
+        alignOffsetMs,
+        singEnabled,
+    ) {
+        if (!liveActivityEnabled || !syncedLyrics || song == null || lyrics.isNullOrEmpty()) {
+            IosLyricsLiveActivity.end()
+            return@LaunchedEffect
+        }
+        while (true) {
+            val clockMs = player.audioClockMs() + lyricsOffsetMs + alignOffsetMs
+            IosLyricsLiveActivity.tick(
+                song = song,
+                lines = lyrics,
+                companionLines = liveCompanionLines,
+                clockMs = clockMs,
+                durationMs = player.durationMs,
+                isPlaying = player.isPlaying || player.isLoading,
+                enabledInSettings = true,
+            )
+            if (!player.isPlaying && !player.isLoading) break
+            kotlinx.coroutines.delay(250L)
+        }
+    }
     // plays the first addon hit (what tapping a row in the Addons tab does).
     LaunchedEffect(Unit) {
         val env = NSProcessInfo.processInfo.environment
@@ -992,7 +1057,12 @@ fun LayaIosApp(engine: AudioEngine, onStatusBarLight: (Boolean) -> Unit = {}) {
         // The glass samples this layer; opaque like Android's, so it has something to blur.
         val windowBackground = MaterialTheme.colorScheme.background
         val appBackdrop = rememberLayerBackdrop(onDraw = remember(windowBackground) { { drawRect(windowBackground); drawContent() } })
-        CompositionLocalProvider(LocalLiquidGlassEnabled provides true, LocalAppBackdrop provides appBackdrop, LocalImageSharer provides IosImageSharer) {
+        CompositionLocalProvider(
+            LocalLiquidGlassEnabled provides true,
+            LocalAppBackdrop provides appBackdrop,
+            LocalImageSharer provides IosImageSharer,
+            LocalVideoSharer provides IosVideoSharer,
+        ) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 // In landscape the notch and Dynamic Island sit on a side edge; keep pages, tab bar and mini player clear of it.
                 // An unfolded Duo's safe rectangle, which StatusBarHost used to clip the whole view to (IosExpandedPhone).
@@ -1740,6 +1810,7 @@ fun LayaIosApp(engine: AudioEngine, onStatusBarLight: (Boolean) -> Unit = {}) {
                             // Android: sleep timer and Copy log are the player menu's own rows.
                             sleepStatus = player.sleepMinutes?.let { "$it min" } ?: if (player.sleepAfterTrack) "End of track" else null,
                             onSleepTimer = if (nowPlayingOpen) ({ sleepPicker = true }) else null,
+                            onLyricsOffset = if (nowPlayingOpen) ({ lyricsOffsetOpen = true }) else null,
                             onRevertToOriginal = if (nowPlayingOpen && m.videoId == song?.videoId && player.playingFromSource &&
                                 m.videoId !in pinnedOriginals && IosDownloads.fileUrl(m.videoId) == null
                             ) ({ player.revertToOriginal() }) else null,
@@ -1837,7 +1908,7 @@ fun LayaIosApp(engine: AudioEngine, onStatusBarLight: (Boolean) -> Unit = {}) {
                                         durationMs = player.durationMs,
                                         audioVersionSwitching = player.versionSwitching,
                                         onToggleVideo = toggleVersion,
-                                        qualityUpgraded = false,
+                                        qualityUpgraded = player.playingFromSource,
                                         queue = player.queue,
                                         queueIndex = player.index,
                                         hasPrevious = player.hasPrevious,
@@ -1879,7 +1950,17 @@ fun LayaIosApp(engine: AudioEngine, onStatusBarLight: (Boolean) -> Unit = {}) {
                                                     ?: IosPlayerHost.showMessage("Couldn't find $name")
                                             }
                                         },
-                                        onOpenPlaybackSource = {},
+                                        onOpenPlaybackSource = {
+                                            val sourceId = song.playbackSourceId
+                                            if (!sourceId.isNullOrBlank()) {
+                                                sheetMotion.close()
+                                                val type = when (song.playbackSourceType) {
+                                                    com.music.manychord.data.model.PlaybackSourceType.BROWSE -> BrowseType.PLAYLIST
+                                                    else -> BrowseType.OTHER
+                                                }
+                                                openDetail(sourceId, song.playbackSource.orEmpty(), "", song.thumbnailUrl, type)
+                                            }
+                                        },
                                         onListenTogether = {
                                             sheetMotion.close()
                                             if (stack.lastOrNull() !== IosPage.ListenTogether) stack = stack + IosPage.ListenTogether
@@ -1889,8 +1970,8 @@ fun LayaIosApp(engine: AudioEngine, onStatusBarLight: (Boolean) -> Unit = {}) {
                                         lyricsProviderStates = providerStates,
                                         onSelectLyricsProvider = ::selectProvider,
                                         lyricsUnavailable = lyricsChecked && lyrics == null,
-                                        lyricsOffsetOpen = false,
-                                        onDismissLyricsOffset = {},
+                                        lyricsOffsetOpen = lyricsOffsetOpen,
+                                        onDismissLyricsOffset = { lyricsOffsetOpen = false },
                                         windowWidth = maxWidth,
                                         windowHeight = maxHeight,
                         )

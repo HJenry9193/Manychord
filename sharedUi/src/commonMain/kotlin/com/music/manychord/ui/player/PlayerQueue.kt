@@ -260,28 +260,40 @@ internal fun InlineQueue(
     val drag = rememberQueueDrag(listState, tracks, onMove, onDragActiveChange)
     var selectedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     val selectionMode = selectedKeys.isNotEmpty()
-    var undoSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var undoEntries by remember { mutableStateOf<List<Pair<Int, Song>>>(emptyList()) }
 
-    LaunchedEffect(undoSongs) {
-        if (undoSongs.isNotEmpty()) {
+    LaunchedEffect(tracks) {
+        if (selectedKeys.isNotEmpty()) {
+            val validKeys = buildSet {
+                tracks.user.forEach { add(it.key) }
+                tracks.context.forEach { add(it.key) }
+                tracks.autoplay.forEach { add(it.key) }
+            }
+            val pruned = selectedKeys.intersect(validKeys)
+            if (pruned.size != selectedKeys.size) selectedKeys = pruned
+        }
+    }
+
+    LaunchedEffect(undoEntries) {
+        if (undoEntries.isNotEmpty()) {
             delay(4_500L)
-            undoSongs = emptyList()
+            undoEntries = emptyList()
         }
     }
 
     val removeWithUndo: (QueueTrack) -> Unit = { track ->
-        undoSongs = listOf(track.song)
+        undoEntries = listOf(track.timelineIndex to track.song)
         onRemove(track.timelineIndex)
     }
     val toggleSelection: (String) -> Unit = { key ->
         selectedKeys = if (key in selectedKeys) selectedKeys - key else selectedKeys + key
     }
     val removeSelected: () -> Unit = {
-        val allTracks = tracks.history + tracks.user + tracks.context + tracks.autoplay
+        val allTracks = tracks.user + tracks.context + tracks.autoplay
         val toRemove = allTracks.filter { it.key in selectedKeys }
             .sortedByDescending { it.timelineIndex }
         if (toRemove.isNotEmpty()) {
-            undoSongs = toRemove.map { it.song }.reversed()
+            undoEntries = toRemove.map { it.timelineIndex to it.song }.sortedBy { it.first }
             toRemove.forEach { onRemove(it.timelineIndex) }
         }
         selectedKeys = emptySet()
@@ -448,26 +460,26 @@ internal fun InlineQueue(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "${selectedKeys.size} selected",
+                        text = stringResource(Res.string.queue_selected_count, selectedKeys.size),
                         style = MaterialTheme.typography.titleSmall,
                         color = Color.White,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "Cancel",
+                            text = stringResource(Res.string.cancel),
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White.copy(alpha = 0.7f),
                             modifier = Modifier.clickable { selectedKeys = emptySet() },
                         )
                         Text(
-                            text = "Remove",
+                            text = stringResource(Res.string.queue_selection_remove),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.clickable(onClick = removeSelected),
                         )
                     }
                 }
-            } else if (undoSongs.isNotEmpty() && !controlsLocked) {
+            } else if (undoEntries.isNotEmpty() && !controlsLocked) {
                 // Undo banner after swipe/remove
                 Row(
                     modifier = Modifier
@@ -481,21 +493,26 @@ internal fun InlineQueue(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = if (undoSongs.size == 1) "Removed \"${undoSongs.first().title}\"" else "Removed ${undoSongs.size} songs",
+                        text = if (undoEntries.size == 1) {
+                            stringResource(Res.string.queue_removed_song, undoEntries.first().second.title)
+                        } else {
+                            stringResource(Res.string.queue_removed_songs, undoEntries.size)
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        text = "Undo",
+                        text = stringResource(Res.string.queue_undo_action),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.clickable {
-                            val toRestore = undoSongs
-                            undoSongs = emptyList()
-                            toRestore.forEach { song -> PlayerPlatform.host.addToQueue(song) }
+                            val toRestore = undoEntries
+                            undoEntries = emptyList()
+                            toRestore.forEach { (at, song) -> PlayerPlatform.host.restoreToQueue(at, song) }
                         },
                     )
                 }

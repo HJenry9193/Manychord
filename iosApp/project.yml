@@ -8,8 +8,8 @@ options:
 settings:
   base:
     # A tag build overrides this with the tag's version (.github/workflows/release.yml).
-    MARKETING_VERSION: "1.9.7"
-    CURRENT_PROJECT_VERSION: "76"
+    MARKETING_VERSION: "1.0.14"
+    CURRENT_PROJECT_VERSION: "15"
 packages:
   # Vendored: Microsoft deleted microsoft/onnxruntime-swift-package-manager (and
   # onnxruntime itself) in November 2026, so the remote package cannot resolve.
@@ -41,6 +41,7 @@ targets:
       - framework: Vendor/GoogleCast.xcframework
         embed: true
       - sdk: Photos.framework
+      - sdk: CarPlay.framework
       - target: LayaWidgets
         embed: true
     settings:
@@ -50,11 +51,11 @@ targets:
         # The App Group the widgets read the snapshot from (LayaWidgetStore).
         CODE_SIGN_ENTITLEMENTS: iosApp/iosApp.entitlements
         GENERATE_INFOPLIST_FILE: NO
-        PRODUCT_NAME: Laya
+        PRODUCT_NAME: Manychord
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Alternate icons for the App icon picker (IosAppIcon): Icon Composer documents, so iOS 26 renders them as Liquid Glass.
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-LiquidGlass AppIcon-LiquidGlassDark"
-        PRODUCT_BUNDLE_IDENTIFIER: com.music.laya
+        PRODUCT_BUNDLE_IDENTIFIER: com.music.manychord
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../sharedUi/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
@@ -98,8 +99,8 @@ targets:
       base:
         INFOPLIST_FILE: LayaWidgets/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        PRODUCT_NAME: LayaWidgets
-        PRODUCT_BUNDLE_IDENTIFIER: com.music.laya.widgets
+        PRODUCT_NAME: ManychordWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.music.manychord.widgets
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_ENTITLEMENTS: LayaWidgets/LayaWidgets.entitlements
         # Shared/LayaWidgetShared.swift leaves out what an extension may not use.

@@ -83,7 +83,7 @@ enum LayaWidgetCommands {
 /// app's process, where the player is, rather than in the extension.
 @available(iOS 17.0, *)
 struct LayaWidgetIntent: AudioPlaybackIntent {
-    static var title: LocalizedStringResource = "Laya playback"
+    static var title: LocalizedStringResource = "Manychord playback"
     static var isDiscoverable = false
 
     /// iOS 26 deprecated ForegroundContinuableIntent and ignores its throw from a widget button, leaving the
@@ -125,7 +125,7 @@ extension LayaWidgetIntent: ForegroundContinuableIntent {}
 /// rather than listening behind the lock screen.
 struct LayaRecognizeIntent: AppIntent {
     static var title: LocalizedStringResource = "Recognize Music"
-    static var description = IntentDescription("Identify the song playing around you with Laya.")
+    static var description = IntentDescription("Identify the song playing around you with Manychord.")
     static var openAppWhenRun = true
 
     func perform() async throws -> some IntentResult {
@@ -191,6 +191,52 @@ struct LayaCancelRecognitionIntent: LiveActivityIntent {
         if #available(iOS 16.2, *) {
             for activity in ActivityKit.Activity<LayaRecognitionAttributes>.activities {
                 await activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+        return .result()
+    }
+}
+
+// MARK: - Realtime Synced Lyrics Live Activity (Dynamic Island & Lock Screen)
+
+/// Realtime synced lyrics, translation / pronunciation, album palette and Sing toggle on the Lock Screen
+/// and Dynamic Island. Artwork is passed by its shared App Group filename (`artFile`) so the serialized
+/// ActivityKit ContentState stays far under Apple's 4 KB limit.
+@available(iOS 16.2, *)
+struct ManychordLyricsAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable {
+        var videoId: String
+        var title: String
+        var artist: String
+        var artFile: String?
+        var lyricLine: String
+        var subLine: String
+        var nextLine: String
+        var progress: Double
+        var isPlaying: Bool
+        var singActive: Bool
+        /// Packed 0xRRGGBB vibrant accent color sampled from the album cover.
+        var accentRgb: Int
+    }
+}
+
+/// Toggles Sing (vocal removal / karaoke) directly from the Dynamic Island or Lock Screen Live Activity.
+@available(iOS 17.0, *)
+struct ManychordToggleSingIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "Toggle Sing Mode"
+    static var isDiscoverable = false
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        #if !LAYA_WIDGET_EXTENSION
+        await MainActor.run { _ = LayaWidgetCommands.handler?("sing_toggle") }
+        #endif
+        if #available(iOS 16.2, *) {
+            for activity in ActivityKit.Activity<ManychordLyricsAttributes>.activities {
+                var next = activity.content.state
+                next.singActive.toggle()
+                await activity.update(ActivityContent(state: next, staleDate: nil))
             }
         }
         return .result()

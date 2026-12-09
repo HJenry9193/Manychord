@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Android's half of [LosslessReminders]: an alarm at each lead renews the session
@@ -52,7 +53,10 @@ object LosslessReminderAlarms {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-    private fun requestCode(provider: LosslessProvider, minutes: Int) = provider.id.hashCode() * 100 + minutes
+    private fun requestCode(provider: LosslessProvider, minutes: Int): Int {
+        val slot = (LosslessProvider.all.indexOf(provider).coerceAtLeast(0) + 1) * 10_000
+        return slot + minutes.coerceIn(0, 9_999)
+    }
 
     internal fun notifyFailed(context: Context, provider: LosslessProvider, minutes: Int) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -91,7 +95,8 @@ class LosslessReminderReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                if (LosslessReminders.renew(provider) is LosslessReminders.Outcome.Failed) {
+                val outcome = withTimeoutOrNull(8_000L) { LosslessReminders.renew(provider) }
+                if (outcome == null || outcome is LosslessReminders.Outcome.Failed) {
                     LosslessReminderAlarms.notifyFailed(app, provider, minutes)
                 }
             } finally {

@@ -180,6 +180,7 @@ interface PlayerHost {
     /** A short, non-blocking notice — a Toast on the phone. */
     fun showMessage(message: String)
     fun addToQueue(song: Song) = Unit
+    fun restoreToQueue(index: Int, song: Song) = addToQueue(song)
 
     /** The full signal-chain readout, opened from the output drawer. */
     @Composable

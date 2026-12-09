@@ -91,13 +91,26 @@ class KaraokeProcessor(
     @Volatile
     private var targetLevel = 1f
 
-    /** The share of the vocal taken out, 0..1. From any thread; glides there, so a drag doesn't zipper. */
+    /** The share of the vocal taken out (or accompaniment attenuated when [isSolo]), 0..1. */
     fun setLevel(level: Float) {
         targetLevel = level.coerceIn(0f, 1f)
     }
 
     /** [targetLevel] as heard. */
     private var level = 1f
+
+    @Volatile
+    private var targetSolo = false
+
+    /** Switches between vocal removal (false) and vocal isolation / acapella (true). Glides click-free. */
+    fun setSolo(solo: Boolean) {
+        targetSolo = solo
+    }
+
+    val isSolo: Boolean
+        get() = targetSolo
+
+    private var soloShare = 0f
 
     /** Whether samples are being altered right now: on, or off with a crossfade still running. */
     @Volatile
@@ -131,10 +144,12 @@ class KaraokeProcessor(
     private var firstBin = 0
     private var lastBin = 0
 
-    /** Smoothed auto and cross spectra, per bin. */
+    /** Smoothed auto and cross spectra, per bin, plus previous magnitude for drum-transient preservation. */
     private var powerLeft = FloatArray(0)
     private var powerRight = FloatArray(0)
     private var cross = FloatArray(0)
+    private var prevMag = FloatArray(0)
+    private var meanFlux = 0f
     private var smoothing = 0f
 
     /** Overlap-add of the centre estimate, and the finished hop being played out. */
@@ -193,6 +208,10 @@ class KaraokeProcessor(
     var isUsingStems: Boolean = false
         private set
 
+    /** Whether neural stems are currently bound to this processor (used by taps to feed watch-only warm pre-separation). */
+    val hasBoundStems: Boolean
+        get() = boundStems != null && bindCount != staleBind
+
     /**
      * The neural vocal for the track this sink is playing, or null where there
      * is none. Called whenever that track changes, including to itself (a
@@ -241,6 +260,8 @@ class KaraokeProcessor(
             powerLeft = FloatArray(bins)
             powerRight = FloatArray(bins)
             cross = FloatArray(bins)
+            prevMag = FloatArray(bins)
+            meanFlux = 0f
             smoothing = exp(-hop.toDouble() / sampleRate / COHERENCE_SECONDS).toFloat()
             energySmoothing = exp(-hop.toDouble() / sampleRate / MONO_SECONDS).toFloat()
             glide = (1.0 - exp(-1.0 / (GLIDE_SECONDS * sampleRate))).toFloat()
@@ -274,6 +295,8 @@ class KaraokeProcessor(
         powerLeft.fill(0f)
         powerRight.fill(0f)
         cross.fill(0f)
+        prevMag.fill(0f)
+        meanFlux = 0f
         delay.fill(0f)
         delayAt = 0
         pending = 0
@@ -325,16 +348,20 @@ class KaraokeProcessor(
             isActive = true
             clearTransform()
             waiting = 0L
-            depth = if (boundStems != null) 0f else 1f
+            val initialHold = boundStems != null && boundStems?.separationFailed != true && holdSeconds > 0
+            depth = if (initialHold) 0f else 1f
+            soloShare = if (targetSolo) 1f else 0f
         }
 
         val stemsReady = enabled && readStems(samples, sampleCount, mediaTimeUs)
         if (!stemsReady && stemShare > 0f) stemBuffer.fill(0f)
         val stemTarget = if (stemsReady) 1f else 0f
-        val bound = boundStems != null && bindCount != staleBind
+        val stemsObj = boundStems
+        val bound = stemsObj != null && bindCount != staleBind && !stemsObj.separationFailed
         waiting = if (stemsReady || !bound) 0L else waiting + sampleCount / channels
-        val holding = bound && waiting < holdSeconds.toLong() * sampleRate
+        val holding = bound && holdSeconds > 0 && waiting < holdSeconds.toLong() * sampleRate
         val levelTarget = targetLevel
+        val soloTarget = if (targetSolo) 1f else 0f
 
         val delaySize = delay.size
         var index = 0
@@ -351,17 +378,30 @@ class KaraokeProcessor(
             depth += glide * ((if (mono || holding) 0f else 1f) - depth)
             stemShare = if (abs(stemTarget - stemShare) < SETTLED) stemTarget else stemShare + glide * (stemTarget - stemShare)
             level += glide * (levelTarget - level)
+            soloShare = if (abs(soloTarget - soloShare) < SETTLED) soloTarget else soloShare + glide * (soloTarget - soloShare)
             val spectral = centre[pending] * depth * (1f - stemShare)
-            val removedLeft = (spectral + stemBuffer[2 * frame] * stemShare) * level
-            val removedRight = (spectral + stemBuffer[2 * frame + 1] * stemShare) * level
+            val vocalLeft = spectral + stemBuffer[2 * frame] * stemShare
+            val vocalRight = spectral + stemBuffer[2 * frame + 1] * stemShare
             val dryShare = 1f - wet
             for (channel in 0 until channels) {
                 val now = samples[index + channel]
                 val delayed = delay[delayAt + channel]
                 delay[delayAt + channel] = now
                 val processed = when (channel) {
-                    0 -> delayed - removedLeft
-                    1 -> delayed - removedRight
+                    0 -> {
+                        val removed = delayed - vocalLeft * level
+                        if (soloShare <= 0f) removed else {
+                            val isolated = delayed - (delayed - vocalLeft) * level
+                            removed + (isolated - removed) * soloShare
+                        }
+                    }
+                    1 -> {
+                        val removed = delayed - vocalRight * level
+                        if (soloShare <= 0f) removed else {
+                            val isolated = delayed - (delayed - vocalRight) * level
+                            removed + (isolated - removed) * soloShare
+                        }
+                    }
                     else -> delayed
                 }
                 samples[index + channel] = now * dryShare + processed * wet
@@ -441,6 +481,27 @@ class KaraokeProcessor(
         // its place. Bins outside the band are zeroed.
         val keep = smoothing
         val fresh = 1f - keep
+        var flux = 0f
+        for (k in firstBin..lastBin) {
+            val mirror = (n - k) and (n - 1)
+            val zr = real[k]
+            val zi = imag[k]
+            val mr = real[mirror]
+            val mi = imag[mirror]
+            val midRe = 0.25f * (zr + mr + zi + mi)
+            val midIm = 0.25f * (zi - mi - zr + mr)
+            val mag = midRe * midRe + midIm * midIm
+            val delta = mag - prevMag[k]
+            if (delta > 0f) flux += delta
+            prevMag[k] = mag
+        }
+        val transientScale = if (meanFlux > POWER_FLOOR && flux > meanFlux * TRANSIENT_FLUX_RATIO) {
+            (meanFlux * TRANSIENT_FLUX_RATIO / flux).coerceIn(TRANSIENT_MIN_MASK, 1f)
+        } else {
+            1f
+        }
+        meanFlux = if (meanFlux == 0f) flux else 0.90f * meanFlux + 0.10f * flux
+
         for (k in 0..n / 2) {
             val mirror = (n - k) and (n - 1)
             if (k < firstBin || k > lastBin) {
@@ -465,7 +526,7 @@ class KaraokeProcessor(
             cross[k] = lr
 
             val similarity = if (pl + pr > POWER_FLOOR) 2f * lr / (pl + pr) else 0f
-            val gain = mask(similarity) * band[k] * 0.5f
+            val gain = mask(similarity) * band[k] * transientScale * 0.5f
             val cr = gain * (leftRe + rightRe)
             val ci = gain * (leftIm + rightIm)
             real[k] = cr
@@ -562,8 +623,15 @@ class KaraokeProcessor(
         /** The largest block the stems are read for; a larger one runs spectral only. */
         private const val STEM_BLOCK_FRAMES = 16_384
 
-        /** How long to wait for the neural vocal before the spectral removal stands in. */
-        private const val HOLD_SECONDS = 8
+        /**
+         * Default hold before spectral vocal stage covers: 0 means Sing engages immediately on tap
+         * (within one 40 ms STFT frame) and seamlessly crossfades to neural MDX-Net stems once ready.
+         */
+        private const val HOLD_SECONDS = 0
+
+        /** Broadband positive-flux spike threshold protecting centred drum transients (kick/snare). */
+        private const val TRANSIENT_FLUX_RATIO = 4.0f
+        private const val TRANSIENT_MIN_MASK = 0.42f
 
         /** A jump in the sink's position bigger than 1/20 s is a seek, not timestamp rounding. */
         private const val DISCONTINUITY_FRACTION = 20
@@ -583,8 +651,8 @@ class KaraokeProcessor(
         private const val MASK_FLOOR = 0.75f
         private const val MASK_FULL = 0.96f
 
-        private const val LOW_EDGE_HZ = 90.0
-        private const val LOW_FULL_HZ = 160.0
+        private const val LOW_EDGE_HZ = 125.0
+        private const val LOW_FULL_HZ = 210.0
         private const val HIGH_FULL_HZ = 8_000.0
         private const val HIGH_EDGE_HZ = 14_000.0
 

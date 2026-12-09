@@ -1009,6 +1009,8 @@ private fun LayaApp(
         onDispose {
             com.music.manychord.ui.player.AndroidQueueActions.remove = {}
             com.music.manychord.ui.player.AndroidQueueActions.undo = {}
+            com.music.manychord.ui.player.AndroidQueueActions.enqueue = {}
+            com.music.manychord.ui.player.AndroidQueueActions.restoreAt = { _, _ -> }
             com.music.manychord.ui.player.AndroidQueueActions.canUndo = false
         }
     }
@@ -1034,6 +1036,28 @@ private fun LayaApp(
                     }
                 }
                 queueRemoval = null
+            }
+        }
+        actions.enqueue = { song ->
+            if (!controlsLocked) controller?.let { c ->
+                val live = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).toSong() }
+                val at = com.music.manychord.playback.QueueTimeline.findUserQueueInsertionIndex(
+                    live,
+                    c.currentMediaItemIndex,
+                    isNext = false,
+                )
+                c.addMediaItem(
+                    at.coerceIn(0, c.mediaItemCount),
+                    song.asQueueEntry(com.music.manychord.data.model.QueueTier.USER_QUEUE).toMediaItem(),
+                )
+            }
+        }
+        actions.restoreAt = { at, song ->
+            if (!controlsLocked) controller?.let { c ->
+                val minIndex = (c.currentMediaItemIndex + 1).coerceAtMost(c.mediaItemCount).coerceAtLeast(0)
+                val target = at.coerceIn(minIndex, c.mediaItemCount)
+                val restored = if (song.queueEntryId != null) song else song.asQueueEntry(song.queueTier)
+                c.addMediaItem(target, restored.toMediaItem())
             }
         }
     }

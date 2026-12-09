@@ -263,4 +263,10 @@
     <string name="recognize_minutes_ago">%1$d min ago</string>
     <string name="recognize_hours_ago">%1$d h ago</string>
     <string name="recognize_days_ago">%1$d d ago</string>
+    <string name="karaoke_mode_mr">MR</string>
+    <string name="karaoke_mode_guide">Guide</string>
+    <string name="karaoke_mode_solo">Vocal</string>
+    <string name="karaoke_neural_badge">AI</string>
+    <string name="live_activity_lyrics">Dynamic Island &amp; Lock Screen lyrics</string>
+    <string name="live_activity_lyrics_subtitle">Show synced lyrics, translation and Sing controls in a Live Activity</string>
 </resources>

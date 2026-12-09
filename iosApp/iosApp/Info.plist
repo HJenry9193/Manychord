@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Laya</string>
+	<string>Manychord</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -32,14 +32,14 @@
 	</dict>
 	<!-- Replay and lyrics cards: "Save" adds the picture to the photo library (add-only, nothing is read). -->
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Laya listens through the microphone when you search by voice or recognize a song playing nearby.</string>
+	<string>Manychord listens through the microphone when you search by voice or recognize a song playing nearby.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Laya turns what you say into a search for songs, artists, albums and playlists.</string>
+	<string>Manychord turns what you say into a search for songs, artists, albums and playlists.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Laya saves your Replay and lyrics cards to your photo library when you tap Save.</string>
+	<string>Manychord saves your Replay and lyrics cards and videos to your photo library when you tap Save.</string>
 	<!-- Google Cast discovery: the default media receiver's id is CC1AD845 (CastOptionsProvider on Android). -->
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Laya finds Chromecasts and Google Cast speakers on your Wi-Fi so you can play music on them.</string>
+	<string>Manychord finds Chromecasts and Google Cast speakers on your Wi-Fi so you can play music on them.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_googlecast._tcp</string>
@@ -50,9 +50,10 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.music.laya.party</string>
+			<string>com.music.manychord.party</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>manychord</string>
 				<string>laya</string>
 			</array>
 		</dict>
@@ -60,13 +61,32 @@
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
-		<false/>
+		<true/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>CPTemplateApplicationSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneClassName</key>
+					<string>CPTemplateApplicationScene</string>
+					<key>UISceneConfigurationName</key>
+					<string>CarPlayConfiguration</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).CarPlaySceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
 	</dict>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.music.manychord.lossless-renew</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

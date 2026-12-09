@@ -37,7 +37,7 @@ internal object DesktopUpdateChecker {
     private const val LATEST_RELEASE_URL =
         "https://api.github.com/repos/HJenry9193/Manychord/releases/latest"
 
-    val currentVersion: String = System.getProperty("laya.version") ?: "1.0.13"
+    val currentVersion: String = System.getProperty("laya.version") ?: "1.0.14"
 
     private val json = Json { ignoreUnknownKeys = true }
 
