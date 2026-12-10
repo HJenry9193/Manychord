@@ -22,10 +22,10 @@
         {
           "version": "1.0.14",
           "buildVersion": "15",
-          "date": "2026-12-09T13:30:00Z",
-          "localizedDescription": "- **Dynamic Island & 잠금화면 실시간 가사 Live Activity** 추가 (싱크 가사, 실시간 번역·발음, 앨범 컬러 테마, Sing 마이크 원탭 제어)\n- **네이티브 Apple CarPlay** 지원 추가 (홈/빠른 실행, 보관함/플레이리스트, 오프라인 다운로드, 실시간 재생 대기열, 지금 재생 중 좋아요·Sing·셔플·반복 제어)\n- **Android 전체 기능 iOS 완전 이식**: 25개 가사·자동 번역·한글 발음/로마자 엔진 통합, 가사 동영상(MP4) 카드 공유, 무손실 세션 만료 리마인더 알림 및 백그라운드 자동 갱신, 스트림/모션 커버 캐시 관리, 통합 JSON 백업/복원, 플레이어 전용 볼륨 HUD 억제\n- **Sing(노래방) 모드 대폭 개선**: 48kHz/96kHz Blackman-sinc 리샘플러, 무할당·무디스크 I/O HotSlot 메모리 캐시, 대기 0초 즉각 보컬 제거 + 드럼 타격감 보호, MR·가이드·보컬 솔로(Acapella) 모드\n- 전 플랫폼 버그 21건 수정 및 안정성 개선",
+          "date": "2026-12-10T06:41:40Z",
+          "localizedDescription": "**Full Changelog**: https://github.com/HJenry9193/Manychord/compare/v1.0.13...v1.0.14",
           "downloadURL": "https://github.com/HJenry9193/Manychord/releases/download/v1.0.14/Manychord-1.0.14-ios.ipa",
-          "size": 94500000,
+          "size": 87065620,
           "minOSVersion": "17.0"
         }
       ],
