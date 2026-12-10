@@ -68,13 +68,21 @@ targets:
     preBuildScripts:
       - name: Build app-local WireGuard
         basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(SRCROOT)/../WireGuard/build/libytmuwg.a
         script: |
+          if [ -f "$SRCROOT/../WireGuard/build/libytmuwg.a" ]; then
+            echo "WireGuard static archive already built; reusing WireGuard/build/libytmuwg.a"
+            exit 0
+          fi
           cd "$SRCROOT/../WireGuard"
           export PATH="/opt/homebrew/bin:$PATH"
           export SDK_NAME="${PLATFORM_NAME:-iphoneos}"
           bash build-ios.sh
       - name: Compile Kotlin framework
         basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(SRCROOT)/../sharedUi/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)/LayaKit.framework/LayaKit
         script: |
           cd "$SRCROOT/.."
           # Xcode passes no JAVA_HOME; Gradle 8.11 can't run on the newest JDKs.
@@ -85,7 +93,7 @@ targets:
               export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
             fi
           fi
-          ./gradlew :sharedUi:embedAndSignAppleFrameworkForXcode --no-daemon
+          ./gradlew :sharedUi:embedAndSignAppleFrameworkForXcode --build-cache --no-daemon
 
   # The home-screen widgets (Android's four), WidgetKit. iOS 17: interactive buttons start there.
   LayaWidgets:

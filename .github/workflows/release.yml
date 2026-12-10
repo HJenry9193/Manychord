@@ -336,13 +336,25 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: gradle
 
-      - name: Cache Kotlin/Native toolchain
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache Kotlin/Native toolchain & klib caches
         uses: actions/cache@v4
         with:
           path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('build.gradle.kts') }}
+          key: konan-static-${{ runner.os }}-${{ hashFiles('build.gradle.kts', 'shared/build.gradle.kts', 'sharedUi/build.gradle.kts') }}
+          restore-keys: |
+            konan-static-${{ runner.os }}-
+            konan-${{ runner.os }}-
+
+      - name: Cache Google Cast SDK & WireGuard static archive
+        uses: actions/cache@v4
+        with:
+          path: |
+            iosApp/Vendor/GoogleCast.xcframework
+            WireGuard/build
+          key: ios-native-deps-${{ runner.os }}-${{ hashFiles('iosApp/scripts/fetch-cast-sdk.sh', 'WireGuard/**') }}
 
       - run: chmod +x gradlew
 
@@ -351,10 +363,19 @@ jobs:
           go-version-file: WireGuard/go.mod
           cache-dependency-path: WireGuard/go.sum
 
+      - name: Build app-local WireGuard archive
+        run: |
+          if [ ! -f WireGuard/build/libytmuwg.a ]; then
+            SDK_NAME=iphoneos bash WireGuard/build-ios.sh
+          else
+            echo "Using cached WireGuard/build/libytmuwg.a"
+          fi
+          ls -lh WireGuard/build/libytmuwg.a
+
       - name: Generate Xcode project
         run: |
           xcodebuild -version
-          brew install xcodegen
+          command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           cd iosApp && xcodegen generate
 
       - name: Build app (unsigned)
@@ -366,6 +387,9 @@ jobs:
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build/dd \
+            -jobs "$(sysctl -n hw.ncpu)" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf \
             MARKETING_VERSION=${{ steps.version.outputs.value }} \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \

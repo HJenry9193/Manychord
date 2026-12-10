@@ -19,20 +19,20 @@ xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Releas
 task_stage="$(mktemp -d "$task_root/build/ipa.XXXXXX")"
 trap 'rm -rf "$task_stage"' EXIT
 mkdir -p "$task_stage/Payload"
-ditto build/ios-customization/Build/Products/Release-iphoneos/Laya.app "$task_stage/Payload/Laya.app"
-task_app="$task_stage/Payload/Laya.app"
+ditto build/ios-customization/Build/Products/Release-iphoneos/Manychord.app "$task_stage/Payload/Manychord.app"
+task_app="$task_stage/Payload/Manychord.app"
 for framework in "$task_app"/Frameworks/*.framework; do
   [[ ! -d "$framework" ]] || codesign --force --sign - --timestamp=none "$framework"
 done
 codesign --force --sign - --timestamp=none --generate-entitlement-der \
-  --entitlements iosApp/LayaWidgets/LayaWidgets.entitlements "$task_app/PlugIns/LayaWidgets.appex"
+  --entitlements iosApp/LayaWidgets/LayaWidgets.entitlements "$task_app/PlugIns/ManychordWidgets.appex"
 codesign --force --sign - --timestamp=none --generate-entitlement-der \
   --entitlements iosApp/iosApp/iosApp.entitlements "$task_app"
 codesign --verify --strict --verbose=2 "$task_app"
-codesign --verify --strict --verbose=2 "$task_app/PlugIns/LayaWidgets.appex"
+codesign --verify --strict --verbose=2 "$task_app/PlugIns/ManychordWidgets.appex"
 task_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$task_app/Info.plist")"
 task_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$task_app/Info.plist")"
-task_output="$task_root/build/Laya-${task_version}.ipa"
+task_output="$task_root/build/Manychord-${task_version}.ipa"
 rm -f "$task_output"
 (cd "$task_stage" && /usr/bin/zip -qry "$task_output" Payload)
 /usr/bin/unzip -tq "$task_output"
