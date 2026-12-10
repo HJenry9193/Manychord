@@ -20,6 +20,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.16",
+          "buildVersion": "17",
+          "date": "2026-12-10T09:14:14Z",
+          "localizedDescription": "- Fix audio playback when in-app WireGuard proxy is enabled (clamp userspace tunnel MTU to 1280 to eliminate PMTU drops, filter unroutable IPv6 AAAA records on IPv4-only profiles, fix Ktor preconfigured bypass session & align lossless/addon CDN routing, relax opening range timeout).\n- Slash iOS IPA build time by ~3x cold and ~8x cached via Kotlin/Native static klib caching and dedicated iOS IPA workflow.",
+          "downloadURL": "https://github.com/HJenry9193/Manychord/releases/download/v1.0.16/Manychord-1.0.16-ios.ipa",
+          "size": 94551822,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.15",
           "buildVersion": "16",
           "date": "2026-12-10T08:16:57Z",
