@@ -350,6 +350,7 @@ class AddonClient(rawBaseUrl: String, userAgent: String = "") {
                     url = url,
                     headers = mapOf("Accept" to "application/json", "User-Agent" to userAgent),
                     callTimeoutMs = CALL_TIMEOUT_MS,
+                    bypassProxy = true,
                 ),
             )
             val wait = response.let {

@@ -169,7 +169,7 @@ final class ChunkedResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
     /// again before the item is failed: one bad range must not end the whole track.
     private static let retryDelays: [Double] = [0.5, 1, 2, 4]
     /// Only the opening YouTube range through the app proxy uses these inactivity limits.
-    private static let proxyOpeningTimeouts: [TimeInterval] = [3, 5]
+    private static let proxyOpeningTimeouts: [TimeInterval] = [8, 12]
     private static let throttleDelays: [Double] = [1, 2, 4, 8, 16]
     /// Test hook (env only): this many requests past the first 2 MB fail, as a dropped connection or as LAYA_FAIL_STATUS.
     private static var injectedFailures = Int(ProcessInfo.processInfo.environment["LAYA_FAIL_RANGE"] ?? "") ?? 0

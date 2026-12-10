@@ -26,14 +26,14 @@ func TestParseValidProfiles(t *testing.T) {
 	if len(p.Addresses) != 1 || len(p.DNS) != 1 || p.MTU != 1280 || p.Keepalive != 25 || p.EndpointPort != 51820 {
 		t.Fatalf("unexpected parse result: %+v", p)
 	}
-	// Proton-style dual stack, comments, CRLF line endings, BOM, search domain.
+	// Proton-style dual stack, comments, CRLF line endings, BOM, search domain, and MTU > 1280 clamped to 1280.
 	dual := "\ufeff" + strings.ReplaceAll(strings.NewReplacer(
-		"Address = 10.2.0.2/32", "Address = 10.2.0.2/32, 2a07:b944::2:2/128",
+		"Address = 10.2.0.2/32", "Address = 10.2.0.2/32, 2a07:b944::2:2/128\nMTU = 1420",
 		"DNS = 10.2.0.1", "DNS = 10.2.0.1, 2a07:b944::2:1, corp.example",
 		"AllowedIPs = 0.0.0.0/0", "AllowedIPs = 0.0.0.0/0, ::/0",
 	).Replace(validProfile()), "\n", "\r\n")
 	p, err = ParseProfile(dual)
-	if err != nil || !p.HasIPv6() || len(p.DNS) != 2 {
+	if err != nil || !p.HasIPv6() || len(p.DNS) != 2 || p.MTU != 1280 {
 		t.Fatalf("dual stack profile: %v %+v", err, p)
 	}
 	host := strings.Replace(validProfile(), "127.0.0.1:51820", "engage.example.com:2408", 1)

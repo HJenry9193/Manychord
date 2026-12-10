@@ -243,6 +243,12 @@ final class StreamCache {
                 let config = URLSessionConfiguration.default
                 config.timeoutIntervalForRequest = 20
                 config.httpMaximumConnectionsPerHost = 1
+                // Non-YouTube audio CDN URLs (Qobuz Akamai, Tidal, addon CDNs) are minted directly outside
+                // the YouTube WireGuard tunnel; bypass in-app WireGuard so CDN IP/region tokens match and
+                // multi-megabyte FLAC streams download at full line rate (external proxies & fail-closed still apply).
+                var extra = config.httpAdditionalHeaders ?? [:]
+                extra["X-Manychord-Bypass-WireGuard"] = "1"
+                config.httpAdditionalHeaders = extra
                 let ops = OperationQueue()
                 ops.underlyingQueue = cache.queue
                 ops.maxConcurrentOperationCount = 1

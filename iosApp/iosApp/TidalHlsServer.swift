@@ -43,16 +43,27 @@ final class TidalHlsServer {
     private var tasks: [ObjectIdentifier: URLSessionTask] = [:]
     private var observedTasks: [Int: (id: String, segment: Int)] = [:]
     private var shouldObserve: Bool { LayaAppIdentity.scheme == "layatest" }
-    private lazy var session: URLSession = {
+    private lazy var proxiedSession: URLSession = makeSession(bypassWireGuard: false)
+    private lazy var directWireGuardBypassSession: URLSession = makeSession(bypassWireGuard: true)
+
+    private func makeSession(bypassWireGuard: Bool) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 12
-        config.timeoutIntervalForResource = 18
+        config.timeoutIntervalForRequest = 20
+        config.timeoutIntervalForResource = 30
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        if bypassWireGuard {
+            config.httpAdditionalHeaders = ["X-Manychord-Bypass-WireGuard": "1"]
+        }
         let collector = shouldObserve ? MetricsCollector { [weak self] id, metrics in
             self?.queue.async { [weak self] in self?.recordMetrics(task: id, metrics: metrics) }
         } : nil
         return URLSession(configuration: config, delegate: collector, delegateQueue: nil)
-    }()
+    }
+
+    private static func isYouTubeMediaHost(_ host: String?) -> Bool {
+        guard let h = host?.lowercased() else { return false }
+        return h == "googlevideo.com" || h.hasSuffix(".googlevideo.com") || h == "gvt1.com" || h.hasSuffix(".gvt1.com")
+    }
 
     func start() {
         queue.async { self.startIfNeeded() }
@@ -152,7 +163,7 @@ final class TidalHlsServer {
         }
         connection.start(queue: queue)
         readRequest(connection, accumulated: Data())
-        queue.asyncAfter(deadline: .now() + 22) { [weak connection] in connection?.cancel() }
+        queue.asyncAfter(deadline: .now() + 35) { [weak connection] in connection?.cancel() }
     }
 
     private func readRequest(_ connection: NWConnection, accumulated: Data) {
@@ -233,11 +244,12 @@ final class TidalHlsServer {
                              range: response.value(forHTTPHeaderField: "Content-Range"))
             }
         }
+        let activeSession = Self.isYouTubeMediaHost(upstream.url?.host) ? proxiedSession : directWireGuardBypassSession
         let task: URLSessionTask
         if head {
-            task = session.dataTask(with: upstream) { _, response, error in completed(Data(), response, error) }
+            task = activeSession.dataTask(with: upstream) { _, response, error in completed(Data(), response, error) }
         } else {
-            task = session.downloadTask(with: upstream) { file, response, error in
+            task = activeSession.downloadTask(with: upstream) { file, response, error in
                 // An audio fragment should be small. Download to disk before allocating a response buffer.
                 let bytes = file.flatMap { url -> Data? in
                     guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,

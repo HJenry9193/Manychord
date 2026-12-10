@@ -46,8 +46,9 @@ internal actual object StreamPlatform {
 
     // Asks for the full range the player will (so a refusal of large ranges still shows), but reads only [readBytes]
     // of it, as OkHttp does on Android: the rest of the ~1 MiB used to download, and be thrown away, before every start.
+    // 10s allows for the first cold WireGuard handshake + tunneled DNS + TLS + initial 16 KiB audio chunk.
     actual fun <T> probeFetch(url: String, headers: Map<String, String>, readBytes: Long, onReply: (Int, String?, () -> Boolean) -> T): T {
-        val (code, contentType, arrived) = NetHttp.probe(url, headers, readBytes, timeoutMs = 6_000L)
+        val (code, contentType, arrived) = NetHttp.probe(url, headers, readBytes, timeoutMs = 10_000L)
         return onReply(code, contentType) { arrived }
     }
 }

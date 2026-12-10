@@ -41,6 +41,9 @@ type Engine struct {
 	clients  map[net.Conn]struct{}
 
 	dialTimeout time.Duration
+	hasIPv4     bool
+	hasIPv6     bool
+	allowedIPs  []netip.Prefix
 	stopped     atomic.Bool
 
 	// Counters. Only counts are kept; hostnames, URLs and addresses are not.
@@ -113,7 +116,9 @@ func StartEngine(p *Profile, user, pass string, opt EngineOptions) (*Engine, err
 	e := &Engine{
 		dev: dev, stack: stack, user: []byte(user), pass: []byte(pass),
 		listener: listener, clients: map[net.Conn]struct{}{},
-		dialTimeout: opt.DialTimeout, started: time.Now(), endpointResolvedLocally: local,
+		dialTimeout: opt.DialTimeout, hasIPv4: p.HasIPv4(), hasIPv6: p.HasIPv6(),
+		allowedIPs: append([]netip.Prefix(nil), p.AllowedIPs...),
+		started: time.Now(), endpointResolvedLocally: local,
 	}
 	if e.dialTimeout <= 0 {
 		e.dialTimeout = 15 * time.Second
@@ -282,29 +287,98 @@ func hasSuffix(host, domain string) bool {
 	return host == domain || strings.HasSuffix(host, "."+domain)
 }
 
+func (e *Engine) allowsAddr(addr netip.Addr) bool {
+	if addr.Is4() && !e.hasIPv4 {
+		return false
+	}
+	if addr.Is6() && !e.hasIPv6 {
+		return false
+	}
+	for _, prefix := range e.allowedIPs {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
 func (e *Engine) dial(host string, port int) (net.Conn, error) {
 	e.total.Add(1)
-	if _, err := netip.ParseAddr(host); err == nil {
-		e.ipTargets.Add(1)
-		e.other.Add(1)
-	} else {
-		e.domainTargets.Add(1)
-		e.classify(host)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), e.dialTimeout)
 	defer cancel()
+	if addr, err := netip.ParseAddr(host); err == nil {
+		e.ipTargets.Add(1)
+		e.other.Add(1)
+		addr = addr.Unmap()
+		if !e.allowsAddr(addr) {
+			e.failed.Add(1)
+			return nil, errNoSuitableEP
+		}
+		c, err := e.stack.DialContextTCPAddrPort(ctx, netip.AddrPortFrom(addr, uint16(port)))
+		if err != nil {
+			e.failed.Add(1)
+			return nil, err
+		}
+		return c, nil
+	}
+	e.domainTargets.Add(1)
+	e.classify(host)
 	// Hostnames are resolved by netstack's resolver, which queries the
-	// profile's DNS servers through the tunnel. There is no direct fallback.
-	c, err := e.stack.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	// profile's DNS servers through the tunnel. Filter out address families
+	// (such as AAAA records on an IPv4-only WireGuard profile) that the tunnel
+	// cannot route, and try each routable candidate in turn.
+	resolved, err := e.stack.LookupContextHost(ctx, host)
 	if err != nil {
 		e.failed.Add(1)
-		var dnsErr *net.DNSError
-		if errors.As(err, &dnsErr) {
-			e.dnsFailed.Add(1)
-		}
+		e.dnsFailed.Add(1)
 		return nil, err
 	}
-	return c, nil
+	// Prefer IPv4 addresses ahead of IPv6 when both are routable so dual-stack profiles
+	// with broken/unrouted upstream IPv6 egress don't wait out a slow AAAA dial first.
+	var v4, v6 []netip.Addr
+	for _, raw := range resolved {
+		addr, parseErr := netip.ParseAddr(raw)
+		if parseErr != nil {
+			continue
+		}
+		addr = addr.Unmap()
+		if !e.allowsAddr(addr) {
+			continue
+		}
+		if addr.Is4() {
+			v4 = append(v4, addr)
+		} else {
+			v6 = append(v6, addr)
+		}
+	}
+	candidates := append(v4, v6...)
+	if len(candidates) == 0 {
+		e.failed.Add(1)
+		return nil, errNoSuitableEP
+	}
+	var lastErr error
+	for i, addr := range candidates {
+		if ctx.Err() != nil {
+			break
+		}
+		deadline, _ := ctx.Deadline()
+		budget := time.Until(deadline) / time.Duration(len(candidates)-i)
+		if budget < 2*time.Second {
+			budget = 2 * time.Second
+		}
+		attemptCtx, cancelAttempt := context.WithTimeout(ctx, budget)
+		c, dialErr := e.stack.DialContextTCPAddrPort(attemptCtx, netip.AddrPortFrom(addr, uint16(port)))
+		cancelAttempt()
+		if dialErr == nil {
+			return c, nil
+		}
+		lastErr = dialErr
+	}
+	e.failed.Add(1)
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, errNoSuitableEP
 }
 
 func (e *Engine) serve(c net.Conn) {

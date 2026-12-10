@@ -17,6 +17,7 @@ import com.music.manychord.data.sources.TrackMatcher
 import com.music.manychord.data.sources.lossless.DashAudio
 import com.music.manychord.platform.ioDispatcher
 import com.music.manychord.platform.ktorClient
+import com.music.manychord.platform.NetHttp
 import com.music.manychord.playback.youtubeSeedFor
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -102,6 +103,7 @@ internal object IosDownloads {
     private val fs = FileSystem.SYSTEM
     private val json = Json { ignoreUnknownKeys = true }
     private val client by lazy { ktorClient { } }
+    private val directSourceClient get() = NetHttp.wireGuardBypassKtorClient()
 
     /**
      * Tidal's FLAC on iOS is a DASH manifest the player reads as a loopback HLS playlist; the stream a download is
@@ -377,7 +379,7 @@ internal object IosDownloads {
         var attempt = 0
         while (true) {
             try {
-                client.prepareGet(url) {
+                directSourceClient.prepareGet(url) {
                     headers.forEach { (k, v) -> header(k, v) }
                     if (written > 0) header("Range", "bytes=$written-")
                 }.execute { r ->
@@ -419,7 +421,7 @@ internal object IosDownloads {
         var attempt = 0
         while (true) {
             try {
-                val response = client.get(url)
+                val response = directSourceClient.get(url)
                 check(response.status.isSuccess()) { "HTTP ${response.status.value}" }
                 val bytes = response.bodyAsBytes()
                 check(bytes.isNotEmpty()) { "Empty segment" }

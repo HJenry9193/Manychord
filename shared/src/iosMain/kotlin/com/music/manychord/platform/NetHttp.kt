@@ -4,6 +4,7 @@ package com.music.manychord.platform
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.darwin.Darwin
+import io.ktor.client.engine.darwin.KtorNSURLSessionDelegate
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
@@ -19,7 +20,10 @@ import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import platform.Foundation.NSURLSession
 import platform.Foundation.NSURLSessionConfiguration
+
+private class BypassSession(val session: NSURLSession, val delegate: KtorNSURLSessionDelegate)
 
 actual object NetHttp {
     private const val DEFAULT_CONNECT_TIMEOUT_MS = 20_000L
@@ -38,19 +42,30 @@ actual object NetHttp {
     }
 
     /**
-     * Dedicated client whose session configuration carries `"X-Manychord-Bypass-WireGuard" = "1"`,
-     * telling `YTMUWGCore.m` to skip the in-app WireGuard SOCKS5 tunnel while still honoring
-     * fail-closed and explicit external HTTP/HTTPS/SOCKS5 proxies.
+     * Dedicated NSURLSession carrying `"X-Manychord-Bypass-WireGuard" = "1"` BEFORE session creation,
+     * so `YTMUWGCore.m`'s `HookSessionDelegate` reliably clears the in-app WireGuard SOCKS5 `nw_proxy_config`
+     * (unlike Ktor's `configureSession` block, which mutates the configuration only *after* `NSURLSession`
+     * has already copied it, leaving requests proxied through WireGuard).
      */
+    private val bypassSession by lazy {
+        val delegate = KtorNSURLSessionDelegate()
+        val config = NSURLSessionConfiguration.defaultSessionConfiguration().apply {
+            timeoutIntervalForRequest = DEFAULT_CALL_TIMEOUT_MS / 1000.0
+            connectionProxyDictionary = emptyMap<Any?, Any?>()
+            HTTPAdditionalHeaders = mapOf("X-Manychord-Bypass-WireGuard" to "1")
+        }
+        BypassSession(
+            session = NSURLSession.sessionWithConfiguration(config, delegate = delegate, delegateQueue = null),
+            delegate = delegate,
+        )
+    }
+
     private val directWireGuardBypassClient by lazy {
         HttpClient(Darwin) {
             expectSuccess = false
             followRedirects = true
             engine {
-                configureSession {
-                    connectionProxyDictionary = emptyMap<Any?, Any?>()
-                    HTTPAdditionalHeaders = mapOf("X-Manychord-Bypass-WireGuard" to "1")
-                }
+                usePreconfiguredSession(bypassSession.session, bypassSession.delegate)
             }
             install(HttpTimeout) {
                 connectTimeoutMillis = DEFAULT_CONNECT_TIMEOUT_MS
@@ -59,6 +74,8 @@ actual object NetHttp {
             }
         }
     }
+
+    fun wireGuardBypassKtorClient(): HttpClient = directWireGuardBypassClient
 
     actual fun execute(request: HttpRequest): HttpResponse = try {
         runBlocking {

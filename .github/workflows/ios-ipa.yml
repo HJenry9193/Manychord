@@ -1,0 +1,139 @@
+name: iOS IPA
+
+on:
+  push:
+    branches: [main, development]
+    paths:
+      - "iosApp/**"
+      - "WireGuard/**"
+      - "shared/**"
+      - "sharedUi/**"
+      - "native/**"
+      - "build.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/ios-ipa.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional version override (defaults to layaVersionName in build.gradle.kts)"
+        required: false
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    name: iOS · unsigned IPA
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      ANDROID_HOME: /nonexistent
+      ANDROID_SDK_ROOT: /nonexistent
+      SIGNATURE_API_URL: ${{ secrets.SIGNATURE_API_URL }}
+      LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+      LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+      LOSSLESS_USER_AGENT: ${{ vars.LOSSLESS_USER_AGENT }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out the version
+        id: version
+        run: |
+          version="${{ inputs.version }}"
+          if [ -z "$version" ]; then
+            version=$(sed -n 's/.*extra\["layaVersionName"\] = "\(.*\)".*/\1/p' build.gradle.kts | head -1)
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+          echo "Building $version"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache Kotlin/Native toolchain & klib caches
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-static-${{ runner.os }}-${{ hashFiles('build.gradle.kts', 'shared/build.gradle.kts', 'sharedUi/build.gradle.kts') }}
+          restore-keys: |
+            konan-static-${{ runner.os }}-
+            konan-${{ runner.os }}-
+
+      - name: Cache Google Cast SDK & WireGuard static archive
+        uses: actions/cache@v4
+        with:
+          path: |
+            iosApp/Vendor/GoogleCast.xcframework
+            WireGuard/build
+          key: ios-native-deps-${{ runner.os }}-${{ hashFiles('iosApp/scripts/fetch-cast-sdk.sh', 'WireGuard/**') }}
+
+      - run: chmod +x gradlew
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: WireGuard/go.mod
+          cache-dependency-path: WireGuard/go.sum
+
+      - name: Run WireGuard Go tests & build iOS archive
+        run: |
+          (cd WireGuard && go test ./...)
+          if [ ! -f WireGuard/build/libytmuwg.a ]; then
+            SDK_NAME=iphoneos bash WireGuard/build-ios.sh
+          else
+            echo "Using cached WireGuard/build/libytmuwg.a"
+          fi
+          ls -lh WireGuard/build/libytmuwg.a
+
+      - name: Generate Xcode project
+        run: |
+          xcodebuild -version
+          command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          cd iosApp && xcodegen generate
+
+      - name: Build app (unsigned)
+        run: |
+          xcodebuild \
+            -project iosApp/iosApp.xcodeproj \
+            -scheme iosApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/dd \
+            -jobs "$(sysctl -n hw.ncpu)" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf \
+            MARKETING_VERSION=${{ steps.version.outputs.value }} \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Ad-hoc sign
+        run: |
+          APP=build/dd/Build/Products/Release-iphoneos/Manychord.app
+          find "$APP" -type d -empty -delete
+          for f in "$APP"/Frameworks/*.framework; do [ -e "$f" ] && codesign --force --sign - --timestamp=none "$f"; done
+          codesign --force --sign - --timestamp=none --generate-entitlement-der \
+            --entitlements iosApp/LayaWidgets/LayaWidgets.entitlements "$APP/PlugIns/ManychordWidgets.appex"
+          codesign --force --sign - --timestamp=none --generate-entitlement-der \
+            --entitlements iosApp/iosApp/iosApp.entitlements "$APP"
+          codesign --verify --strict --verbose=2 "$APP"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundleAlternateIcons" "$APP/Info.plist" \
+            || { echo "::error::No alternate app icons in the build; the icon picker would do nothing"; exit 1; }
+
+      - name: Package .ipa
+        run: |
+          mkdir -p dist build/ipa/Payload
+          cp -R build/dd/Build/Products/Release-iphoneos/Manychord.app build/ipa/Payload/
+          cd build/ipa && zip -qry "../../dist/Manychord-${{ steps.version.outputs.value }}-ios.ipa" Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manychord-ios-ipa
+          path: dist/*
+          if-no-files-found: error

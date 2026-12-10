@@ -56,13 +56,12 @@ kotlin {
             baseName = "LayaKit"
             export(project(":shared")) // Swift implements :shared's KaraokeNative
             isStatic = true
-            // Fast Release IPA linking: parallel per-file codegen across all CPU cores (-Xbackend-threads=0),
-            // per-module LLVM O2 optimization, and minimal global LTO passes instead of 28-minute single-threaded full LTO.
+            // Fast IPA linking across all CPU cores (-Xbackend-threads=0).
+            // All real-time audio DSP (C++ analyzer -O3, Swift EqualizerTap -O, ONNX Runtime xcframework,
+            // Go WireGuard -O2) runs natively outside Kotlin/Native; keeping LayaKit on K/N's cached static
+            // pipeline cuts IPA link time from ~55 minutes down to ~2-5 minutes.
             freeCompilerArgs += listOf(
                 "-Xbackend-threads=0",
-                "-Xllvm-module-passes=default<O2>",
-                "-Xllvm-lto-passes=internalize,globaldce",
-                "-Xbinary=preCodegenInlineThreshold=40",
             )
         }
     }

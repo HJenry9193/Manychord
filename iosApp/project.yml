@@ -8,8 +8,8 @@ options:
 settings:
   base:
     # A tag build overrides this with the tag's version (.github/workflows/release.yml).
-    MARKETING_VERSION: "1.0.15"
-    CURRENT_PROJECT_VERSION: "16"
+    MARKETING_VERSION: "1.0.16"
+    CURRENT_PROJECT_VERSION: "17"
 packages:
   # Vendored: Microsoft deleted microsoft/onnxruntime-swift-package-manager (and
   # onnxruntime itself) in November 2026, so the remote package cannot resolve.
@@ -58,7 +58,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.music.manychord
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
-        FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../sharedUi/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+        FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../sharedUi/build/xcode-frameworks/Debug/$(SDK_NAME) $(SRCROOT)/../sharedUi/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
         SWIFT_OBJC_BRIDGING_HEADER: iosApp/iosApp-Bridging-Header.h
         HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../native $(SRCROOT)/iosApp/ProxyNative"
         CLANG_CXX_LANGUAGE_STANDARD: gnu++17
@@ -82,7 +82,7 @@ targets:
       - name: Compile Kotlin framework
         basedOnDependencyAnalysis: false
         outputFiles:
-          - $(SRCROOT)/../sharedUi/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)/LayaKit.framework/LayaKit
+          - $(SRCROOT)/../sharedUi/build/xcode-frameworks/Debug/$(SDK_NAME)/LayaKit.framework/LayaKit
         script: |
           cd "$SRCROOT/.."
           # Xcode passes no JAVA_HOME; Gradle 8.11 can't run on the newest JDKs.
@@ -93,7 +93,9 @@ targets:
               export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
             fi
           fi
-          ./gradlew :sharedUi:embedAndSignAppleFrameworkForXcode --build-cache --no-daemon
+          # Build LayaKit via Kotlin/Native's static-cache pipeline (CONFIGURATION=Debug -> ~2-5 min instead of ~58 min)
+          # while Xcode's own Swift (-O WMO), C++ DSP (-O3), ONNX Runtime, and Go WireGuard (-O2) remain full Release.
+          CONFIGURATION=Debug ./gradlew :sharedUi:embedAndSignAppleFrameworkForXcode --build-cache --no-daemon
 
   # The home-screen widgets (Android's four), WidgetKit. iOS 17: interactive buttons start there.
   LayaWidgets:

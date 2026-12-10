@@ -365,6 +365,7 @@ jobs:
 
       - name: Build app-local WireGuard archive
         run: |
+          (cd WireGuard && go test ./...)
           if [ ! -f WireGuard/build/libytmuwg.a ]; then
             SDK_NAME=iphoneos bash WireGuard/build-ios.sh
           else

@@ -189,6 +189,12 @@ func ParseProfile(text string) (*Profile, error) {
 		if err != nil || mtu < 1280 || mtu > 1500 {
 			return nil, errMTU
 		}
+		// Clamp userspace tunnel MTU to 1280: without an OS TUN / kernel PMTU feedback path,
+		// 1420-byte inner segments + WireGuard UDP encapsulation fragment or hit PMTU blackholes
+		// on iOS cellular/PPPoE networks, stalling large TLS handshakes and audio media streams.
+		if mtu > 1280 {
+			mtu = 1280
+		}
 		p.MTU = mtu
 	}
 
