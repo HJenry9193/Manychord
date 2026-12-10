@@ -49,14 +49,16 @@ jobs:
         with:
           cache-read-only: false
 
-      - name: Cache Kotlin/Native toolchain & klib caches
+      - name: Cache Gradle & Kotlin/Native caches
         uses: actions/cache@v4
         with:
-          path: ~/.konan
-          key: konan-static-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build.gradle.kts', 'shared/build.gradle.kts', 'sharedUi/build.gradle.kts') }}
+          path: |
+            ~/.konan
+            ~/.gradle/caches/build-cache-1
+          key: konan-gradle-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build.gradle.kts', 'shared/build.gradle.kts', 'sharedUi/build.gradle.kts') }}
           restore-keys: |
+            konan-gradle-v3-${{ runner.os }}-${{ runner.arch }}-
             konan-static-v2-${{ runner.os }}-${{ runner.arch }}-
-            konan-static-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Cache Google Cast SDK & WireGuard static archive
         uses: actions/cache@v4
@@ -67,11 +69,6 @@ jobs:
           key: ios-native-deps-${{ runner.os }}-${{ hashFiles('iosApp/scripts/fetch-cast-sdk.sh', 'WireGuard/**') }}
 
       - run: chmod +x gradlew
-
-      - name: Build LayaKit Kotlin framework (Gradle-cached)
-        run: |
-          CONFIGURATION=Debug SDK_NAME=iphoneos ARCHS=arm64 \
-            ./gradlew :sharedUi:embedAndSignAppleFrameworkForXcode --build-cache
 
       - name: Build app-local WireGuard archive
         run: |
