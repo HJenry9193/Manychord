@@ -48,6 +48,7 @@ actual object NetHttp {
             followRedirects = true
             engine {
                 configureSession {
+                    connectionProxyDictionary = emptyMap<Any?, Any?>()
                     HTTPAdditionalHeaders = mapOf("X-Manychord-Bypass-WireGuard" to "1")
                 }
             }

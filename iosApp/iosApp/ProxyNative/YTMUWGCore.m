@@ -234,6 +234,18 @@ static id CreateProxyConfig(void) {
     return proxy;
 }
 
+static void ClearProxyFromConfiguration(NSURLSessionConfiguration *config) {
+    config.connectionProxyDictionary = @{};
+    if (YTMUWGIsSupportedOS() && sSetProxyConfigurations && [config respondsToSelector:sSetProxyConfigurations]) {
+        ((void (*)(id, SEL, id))objc_msgSend)(config, sSetProxyConfigurations, @[]);
+    }
+    if (config.protocolClasses.count > 0) {
+        NSMutableArray *filtered = [config.protocolClasses mutableCopy];
+        [filtered removeObject:YTMUWGBlockedURLProtocol.class];
+        config.protocolClasses = filtered;
+    }
+}
+
 static void ApplyProxy(NSURLSessionConfiguration *config) {
     if (![config isKindOfClass:NSURLSessionConfiguration.class]) return;
     NSDictionary *headers = config.HTTPAdditionalHeaders;
@@ -245,6 +257,10 @@ static void ApplyProxy(NSURLSessionConfiguration *config) {
     }
     if (!gActive) return;
     if (bypassWireGuard && !gBlockAll && [gKind isEqualToString:YTMUWGKindWireGuard]) {
+        // Crucial: HookDefault/HookEphemeral already attached the WireGuard nw_proxy_config BEFORE Ktor's
+        // configureSession block ran and added X-Manychord-Bypass-WireGuard! Explicitly clear proxyConfigurations
+        // here so ZarzSession (/bootstrap & /session/exchange) uses the exact same direct egress IP as WKWebView.
+        ClearProxyFromConfiguration(config);
         return;
     }
     @try {
@@ -264,6 +280,11 @@ static void ApplyProxy(NSURLSessionConfiguration *config) {
 
 BOOL YTMUWGConfigureVerificationBrowserDataStore(id dataStore) {
     if (gActive && !gBlockAll && [gKind isEqualToString:YTMUWGKindWireGuard]) {
+        @try {
+            if (YTMUWGIsSupportedOS() && sSetProxyConfigurations && [dataStore respondsToSelector:sSetProxyConfigurations]) {
+                ((void (*)(id, SEL, id))objc_msgSend)(dataStore, sSetProxyConfigurations, @[]);
+            }
+        } @catch (NSException *exception) {}
         return YES;
     }
     return YTMUWGConfigureBrowserDataStore(dataStore);

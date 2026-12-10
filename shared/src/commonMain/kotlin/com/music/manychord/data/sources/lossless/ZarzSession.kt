@@ -209,7 +209,11 @@ class ZarzSession internal constructor(
             put("platform", PLATFORM)
         }.toString()
         val response = send("POST", "$BASE/session/exchange", body, mapOf("Content-Type" to "application/json"))
-        if (response.code !in 200..299) throw ZarzException("Verification was not accepted (HTTP ${response.code})")
+        if (response.code !in 200..299) {
+            val detail = runCatching { parse(response).str("error").ifBlank { parse(response).str("message") } }.getOrNull().orEmpty()
+            val suffix = if (detail.isNotBlank()) ": $detail" else ""
+            throw ZarzException("Verification was not accepted (HTTP ${response.code}$suffix)")
+        }
         val fields = parse(response)
         if (fields.str("session_id").isBlank() || fields.str("session_secret").isBlank()) {
             throw ZarzException("Verification response held no session")

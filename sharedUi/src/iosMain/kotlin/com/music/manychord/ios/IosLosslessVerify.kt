@@ -123,7 +123,8 @@ private fun IosLosslessVerificationAttempt(provider: LosslessProvider, onClose: 
                     .onSuccess { onClose() }
                     .onFailure {
                         if (it is CancellationException) throw it
-                        failure = failedText
+                        val detail = it.message?.takeIf { m -> m.isNotBlank() }
+                        failure = if (detail != null) "$failedText\n($detail)" else failedText
                         finishing = false
                     }
             }

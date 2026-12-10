@@ -8,8 +8,8 @@ options:
 settings:
   base:
     # A tag build overrides this with the tag's version (.github/workflows/release.yml).
-    MARKETING_VERSION: "1.0.14"
-    CURRENT_PROJECT_VERSION: "15"
+    MARKETING_VERSION: "1.0.15"
+    CURRENT_PROJECT_VERSION: "16"
 packages:
   # Vendored: Microsoft deleted microsoft/onnxruntime-swift-package-manager (and
   # onnxruntime itself) in November 2026, so the remote package cannot resolve.
