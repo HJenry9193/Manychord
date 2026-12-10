@@ -104,6 +104,8 @@ jobs:
 
   desktop-macos:
     name: Desktop · macOS
+    # Wait for Linux check first so macOS runner slots stay completely free for iOS IPA builds on push!
+    needs: [desktop-linux]
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4

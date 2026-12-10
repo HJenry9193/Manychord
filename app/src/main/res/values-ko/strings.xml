@@ -584,7 +584,7 @@
   <string name="listenbrainz_token">ListenBrainz 토큰</string>
   <string name="listenbrainz_token_description">감상 기록 연동을 활성화하려면 ListenBrainz 사용자 토큰을 붙여 넣으세요.</string>
   <string name="listening_history">감상 기록</string>
-  <string name="lyrics_sources_order">이 순서대로 소스에 접근합니다. 드래그하여 순서를 변경하세요. 음절 단위 가사를 우선으로 설정하지 않았다면 가사가 있는 첫 번째 소스를 사용합니다.</string>
+  <string name="lyrics_sources_order">위에서부터 순서대로 소스에 접근합니다. 드래그하여 우선순위를 변경하세요. 단어 싱크 우선이 꺼져 있으면 가사를 찾은 첫 번째 소스를 사용합니다.</string>
   <string name="paxsenix_api_key">PaxSenix API 키</string>
   <string name="paxsenix_api_key_configured">PaxSenix API 키 — 설정됨</string>
   <string name="paxsenix_api_key_missing">PaxSenix API key — 선택, 설정되지 않음</string>
@@ -608,8 +608,8 @@
   <string name="playlist_name">재생목록 이름</string>
   <string name="presence">활동 공유</string>
   <string name="preview">미리보기</string>
-  <string name="prioritize_syllable_lyrics">음절 단위 가사 우선</string>
-  <string name="prioritize_syllable_lyrics_subtitle">줄 단위 가사를 찾은 뒤에도 단어 단위 가사를 계속 찾습니다</string>
+  <string name="prioritize_syllable_lyrics">단어 싱크 우선</string>
+  <string name="prioritize_syllable_lyrics_subtitle">단어 싱크 가사가 아니면 계속 찾고, 없으면 가장 우선순위인 제공자의 가사를 가져옵니다</string>
   <string name="quality_hourly">%1$s · %2$s</string>
   <string name="quality_per_track">%1$s · 곡당 %2$s</string>
   <string name="queued">대기열에 추가함</string>

@@ -2221,7 +2221,7 @@ fun NowPlayingScreen(
                             lyricStrip = if (syncedLyricsEnabled) {
                                 {
                                     CurrentLyricStrip(
-                                        lines = lyricsTranslation.displayedLyrics,
+                                        lines = lyrics.orEmpty(),
                                         trackKey = song.videoId,
                                         playhead = lyricsPlayhead,
                                         isPlaying = isPlaying && position.advancing,
@@ -3953,7 +3953,7 @@ fun NowPlayingScreen(
                     // the half-player merely to make room for the source label.
                     if (!lyricsOpen && syncedLyricsEnabled) {
                         CurrentLyricStrip(
-                            lines = lyricsTranslation.displayedLyrics,
+                            lines = lyrics.orEmpty(),
                             trackKey = song.videoId,
                             playhead = lyricsPlayhead,
                             isPlaying = isPlaying && position.advancing,

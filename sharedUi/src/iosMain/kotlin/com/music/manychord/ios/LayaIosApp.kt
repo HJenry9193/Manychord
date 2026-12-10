@@ -819,8 +819,11 @@ fun LayaIosApp(engine: AudioEngine, onStatusBarLight: (Boolean) -> Unit = {}) {
             }
         }
     }
-    LaunchedEffect(song?.videoId, durationKnown, syncedLyrics, lyricsSourceSet) {
+    val lyricsSourceOrder by AppSettings.lyricsSourceOrder.collectAsState()
+    val prioritizeSyllableSync by AppSettings.prioritizeSyllableSync.collectAsState()
+    LaunchedEffect(song?.videoId, durationKnown, syncedLyrics, lyricsSourceSet, lyricsSourceOrder, prioritizeSyllableSync) {
         if (song == null || !durationKnown) return@LaunchedEffect
+        selectedProvider = null
         fetchProvider(null)
     }
     fun selectProvider(s: LyricsSource) {

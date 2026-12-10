@@ -1173,12 +1173,27 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
     private var castSeekAt = 0.0
     private var castReconcileJob: Job? = null
 
-    /** What the receiver can open by itself, or null (with a notice) for a local file or a source that needs headers. */
+    /** Resolves a stream for Cast; CastRelayServer on the Swift side relays headers, proxy/WireGuard, downloads, and Tidal HLS over LAN. */
     private suspend fun castItem(s: Song, patient: Boolean): CastItem? {
-        val o = withContext(ioDispatcher) { runCatching { open(s, patient) }.getOrNull() }
-        if (o == null || o.sourceName == "Downloaded" || (o.sourceName != "YouTube" && o.headers.isNotEmpty())) return null
-        return CastItem(o.url, o.mime, s.videoId, s.title, s.artist, s.albumName, s.thumbnailUrl?.takeIf { it.startsWith("http") })
+        val o = withContext(ioDispatcher) { runCatching { open(s, patient) }.getOrNull() } ?: return null
+        return CastItem(
+            url = o.url,
+            mimeType = o.mime,
+            mediaId = s.videoId,
+            title = s.title,
+            artist = s.artist,
+            album = s.albumName,
+            artworkUrl = s.thumbnailUrl?.takeIf { it.startsWith("http") },
+            headers = o.headers,
+        )
     }
+
+    private fun castUnsupportedNotice(): String =
+        if (com.music.manychord.data.settings.IosCustomization.language.value == "ko") {
+            "이 트랙은 캐스트할 수 없습니다"
+        } else {
+            "This track can't be cast"
+        }
 
     private fun castLoad(s: Song, at: Long, play: Boolean) {
         val native = IosCast.native ?: return
@@ -1190,7 +1205,7 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
         startJob = scope.launch {
             val item = castItem(s, patient = false)
             if (item == null || !IosCast.active || song?.videoId != s.videoId) {
-                if (item == null) { IosPlayerHost.showMessage("This track can't be cast"); castLoading = null; isLoading = false }
+                if (item == null) { IosPlayerHost.showMessage(castUnsupportedNotice()); castLoading = null; isLoading = false }
                 return@launch
             }
             native.load(item, at, play)
@@ -1225,7 +1240,7 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
     internal fun castStatus(mediaId: String?, positionMs: Long, durationMs: Long, state: Int) {
         val loading = castLoading
         if (loading != null) {
-            if (state == 5) { castLoading = null; isLoading = false; IosPlayerHost.showMessage("This track can't be cast"); return }
+            if (state == 5) { castLoading = null; isLoading = false; IosPlayerHost.showMessage(castUnsupportedNotice()); return }
             if (mediaId != loading || state !in 1..2) return
             castLoading = null
             castReconcile()

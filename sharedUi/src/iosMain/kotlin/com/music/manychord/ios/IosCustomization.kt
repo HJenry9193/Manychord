@@ -62,6 +62,10 @@ internal fun IosLanguagePicker(onDismiss: () -> Unit) {
 
 @Composable
 internal fun IosCustomizationScreen(bottom: androidx.compose.ui.unit.Dp) {
+    var showLyricsSourcesDialog by remember { mutableStateOf(false) }
+    val lyricsSources by AppSettings.lyricsSources.collectAsState()
+    val lyricsSourceOrder by AppSettings.lyricsSourceOrder.collectAsState()
+    val prioritizeSyllableSync by AppSettings.prioritizeSyllableSync.collectAsState()
     @Composable fun switch(checked: Boolean, onChange: (Boolean) -> Unit) {
         Switch(checked, onChange, colors = SwitchDefaults.colors(
             checkedTrackColor = MaterialTheme.colorScheme.primary,
@@ -105,6 +109,25 @@ internal fun IosCustomizationScreen(bottom: androidx.compose.ui.unit.Dp) {
             toggle("연결 중 화면 켜짐 유지", "Keep iPhone awake while connected", "keep_car_screen_on", Prefs.keepCarScreenOn)
         }
         SettingsGroup(header = iosText("가사", "Lyrics")) {
+            val orderedEnabled = remember(lyricsSources, lyricsSourceOrder) {
+                com.music.manychord.data.lyrics.LyricsSource.ordered(lyricsSourceOrder).filter { it in lyricsSources }
+            }
+            SettingsRow(
+                title = iosText("가사 제공자 및 우선순위", "Lyrics sources & priority"),
+                subtitle = orderedEnabled.joinToString(" > ") { it.label }.ifEmpty { iosText("없음", "None") },
+                onClick = { showLyricsSourcesDialog = true },
+            )
+            RowDivider()
+            SettingsRow(
+                title = iosText("단어 싱크 우선", "Prioritize word-sync lyrics"),
+                subtitle = iosText(
+                    "단어 싱크 가사가 아니면 계속 찾고, 없으면 가장 우선순위인 제공자의 가사를 가져옵니다",
+                    "Keep searching for word-by-word lyrics; fall back to the highest-priority provider if none exist",
+                ),
+                onClick = { AppSettings.setPrioritizeSyllableSync(!prioritizeSyllableSync) },
+                trailing = { switch(prioritizeSyllableSync, AppSettings::setPrioritizeSyllableSync) },
+            )
+            RowDivider()
             toggle("가사 출처·변경 버튼 표시", "Show lyrics source & change button", "show_lyrics_provider", Prefs.showLyricsProvider)
             RowDivider()
             val blur by AppSettings.lyricsBlur.collectAsState()
@@ -128,6 +151,11 @@ internal fun IosCustomizationScreen(bottom: androidx.compose.ui.unit.Dp) {
                 Text("Remember this moment", fontSize = ls.sp, fontWeight = FontWeight(lw), lineHeight = (ls * 1.24f).sp)
             }
         }
+    }
+    if (showLyricsSourcesDialog) {
+        com.music.manychord.ui.components.SharedLyricsSourcesDialog(
+            onDismiss = { showLyricsSourcesDialog = false },
+        )
     }
 }
 

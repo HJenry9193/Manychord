@@ -343,7 +343,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * than leaving the last answer sitting on a player that would now find a
      * different one.
      */
-    private var lyricsFor: Pair<String, Set<LyricsSource>>? = null
+    private data class LyricsLookupKey(
+        val videoId: String,
+        val sources: Set<LyricsSource>,
+        val order: List<LyricsSource>,
+        val prioritizeSyllableSync: Boolean,
+    )
+
+    private var lyricsFor: LyricsLookupKey? = null
 
     /**
      * Called as the playing track changes; cheap no-op when already loaded.
@@ -368,7 +375,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             emptySet()
         }
-        val key = videoId to sources
+        val order = AppSettings.lyricsSourceOrder.value
+        val prioritizeSyllable = AppSettings.prioritizeSyllableSync.value
+        val key = LyricsLookupKey(videoId, sources, order, prioritizeSyllable)
         if (lyricsFor == key) return
         // The duration lands a beat after the track, and a database match needs
         // it. Turned away here rather than inside the job below: claiming the

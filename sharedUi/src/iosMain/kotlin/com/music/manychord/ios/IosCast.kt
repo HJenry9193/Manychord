@@ -55,7 +55,7 @@ interface CastNative {
     fun setVolume(level: Float)
 }
 
-/** A stream the receiver can open by itself, and what to show for it. */
+/** A stream the receiver can open (directly or through CastRelayServer), and what to show for it. */
 class CastItem(
     val url: String,
     val mimeType: String,
@@ -64,6 +64,7 @@ class CastItem(
     val artist: String?,
     val album: String?,
     val artworkUrl: String?,
+    val headers: Map<String, String> = emptyMap(),
 )
 
 interface CastNativeListener {
@@ -133,13 +134,27 @@ internal fun IosCastDialog(hazeState: HazeState, onDismiss: () -> Unit) {
     }
     LaunchedEffect(cast.connectedName, picked) { if (picked && cast.connectedName != null) onDismiss() }
     PlayerDrawer(hazeState = hazeState, title = iosText("캐스트", "Cast"), onDismiss = onDismiss) {
-        Text("Play on a Chromecast or Google Cast speaker", color = Color.White.copy(alpha = 0.7f), fontSize = 12.5.sp)
+        Text(
+            iosText("크롬캐스트 또는 Google Cast 스피커에서 재생", "Play on a Chromecast or Google Cast speaker"),
+            color = Color.White.copy(alpha = 0.7f),
+            fontSize = 12.5.sp,
+        )
         Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
             if (devices.isEmpty()) {
-                Text("Looking for devices…", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.W600)
                 Text(
-                    "Your phone and the receiver need to be on the same Wi-Fi network.",
-                    color = Color.White.copy(alpha = 0.7f), fontSize = 12.5.sp, modifier = Modifier.padding(top = 4.dp),
+                    iosText("기기를 찾는 중…", "Looking for devices…"),
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.W600,
+                )
+                Text(
+                    iosText(
+                        "휴대전화와 캐스트 기기가 같은 Wi-Fi 네트워크에 연결되어 있고 로컬 네트워크 권한이 허용되어 있는지 확인하세요.",
+                        "Make sure your phone and the receiver are on the same Wi-Fi network and Local Network access is allowed.",
+                    ),
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 12.5.sp,
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
             devices.forEach { d ->
@@ -151,7 +166,10 @@ internal fun IosCastDialog(hazeState: HazeState, onDismiss: () -> Unit) {
             }
             if (cast.casting) {
                 Text(
-                    "Stop casting", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.W600,
+                    iosText("캐스팅 중지", "Stop casting"),
+                    color = Color(0xFFFF6B63),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.W600,
                     modifier = Modifier.fillMaxWidth().clickable { IosCast.resumeHere = true; IosCast.native?.disconnect(); onDismiss() }.padding(vertical = 12.dp),
                 )
             }

@@ -118,6 +118,13 @@ final class TidalHlsServer {
         }
     }
 
+    func loopbackUrl(playlistId: String, file: String) -> URL? {
+        queue.sync {
+            guard let port, playlists[playlistId] != nil else { return nil }
+            return URL(string: "http://127.0.0.1:\(port.rawValue)/tidal/\(playlistId)/\(file)")
+        }
+    }
+
     func diagnostics(for url: URL) -> [String] {
         queue.sync {
             let id = url.deletingLastPathComponent().lastPathComponent

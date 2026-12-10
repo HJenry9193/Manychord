@@ -14,6 +14,7 @@ struct iOSApp: App {
 
     init() {
         TidalHlsServer.shared.start()
+        CastRelayServer.shared.start()
         IosNative.shared.host = Self.customization
         IosKaraoke.shared.native = KaraokeNativeImpl()
         IosAutomix.shared.native = AutomixNativeImpl()

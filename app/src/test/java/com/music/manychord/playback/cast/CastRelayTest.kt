@@ -65,4 +65,43 @@ class CastRelayTest {
         assertNotEquals(first, relay.urlFor(upstream.url("/other").toString(), "127.0.0.1"))
         get(first.substringBeforeLast('/') + "/0000").use { assertEquals(404, it.code) }
     }
+
+    @Test fun forwardsCustomHeadersAndServesLocalFilesWithRanges() {
+        var seenHeader: String? = null
+        upstream.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                seenHeader = request.getHeader("X-Test-Auth")
+                return MockResponse().setResponseCode(200).setBody("ok").addHeader("Content-Type", "audio/flac")
+            }
+        }
+        val url = relay.urlFor(
+            url = upstream.url("/lossless.flac").toString(),
+            host = "127.0.0.1",
+            headers = mapOf("X-Test-Auth" to "secret-token"),
+            mimeType = "audio/flac",
+        )!!
+        get(url).use {
+            assertEquals(200, it.code)
+            assertEquals("ok", it.body.string())
+            assertEquals("secret-token", seenHeader)
+        }
+
+        val temp = java.io.File.createTempFile("cast-local-", ".m4a")
+        try {
+            temp.writeBytes("ABCDEFGHIJ".toByteArray())
+            val localRelayUrl = relay.urlFor(
+                url = temp.toURI().toString(),
+                host = "127.0.0.1",
+                mimeType = "audio/mp4",
+                localFile = temp,
+            )!!
+            get(localRelayUrl, range = "bytes=3-6").use {
+                assertEquals(206, it.code)
+                assertEquals("bytes 3-6/10", it.header("Content-Range"))
+                assertEquals("DEFG", it.body.string())
+            }
+        } finally {
+            temp.delete()
+        }
+    }
 }

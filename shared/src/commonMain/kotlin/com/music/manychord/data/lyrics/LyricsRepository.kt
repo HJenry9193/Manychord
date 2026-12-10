@@ -162,7 +162,7 @@ object LyricsRepository {
             if (fallback != null && source == LyricsSource.GENIUS) continue
             val found = runCatching { withTimeoutOrNull(8_000L) { await() } }.getOrNull() ?: continue
             if (!prioritizeSyllableSync || found.lines.any { it.isWordSynced }) return found
-            if (fallback == null || (found.lines.any { it.timeMs > 0L } && fallback.lines.none { it.timeMs > 0L })) {
+            if (fallback == null) {
                 fallback = found
             }
         }

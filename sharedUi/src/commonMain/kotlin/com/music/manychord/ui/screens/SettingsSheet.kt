@@ -66,7 +66,9 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.SurroundSound
+import com.music.manychord.data.lyrics.LyricsSource
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VolumeOff
@@ -236,6 +238,9 @@ fun SettingsScreen(
     val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
     val liveActivityLyrics by AppSettings.liveActivityLyrics.collectAsStateWithLifecycle()
     val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
+    val lyricsSourceOrder by AppSettings.lyricsSourceOrder.collectAsStateWithLifecycle()
+    val prioritizeSyllableSync by AppSettings.prioritizeSyllableSync.collectAsStateWithLifecycle()
+    var showSharedLyricsSources by remember { mutableStateOf(false) }
     val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
     val outputPcmMode by AppSettings.outputPcmMode.collectAsStateWithLifecycle()
@@ -1138,20 +1143,50 @@ fun SettingsScreen(
                         onClick = { AppSettings.setLyricsBlur(!lyricsBlur) },
                     )
                 }
-                if (onLyricsSources != null) {
-                    val lyricsSourcesTitle = stringResource(Res.string.lyrics_sources)
-                    row(lyricsSourcesTitle, "lyrics", "lrclib", "musixmatch") {
-                        SettingsRow(
-                            icon = Icons.Rounded.Language,
-                            title = lyricsSourcesTitle,
-                            subtitle = lyricsSources
-                                .sortedBy { it.ordinal }
-                                .joinToString(", ") { it.label }
-                                .ifEmpty { stringResource(Res.string.no_lyrics_sources_enabled) },
-                            trailing = { Chevron() },
-                            onClick = onLyricsSources,
-                        )
+                val isKoLocale = appLanguageTag().startsWith("ko", ignoreCase = true)
+                val openLyricsSources = onLyricsSources ?: { showSharedLyricsSources = true }
+                val lyricsSourcesTitle = if (isKoLocale) {
+                    "가사 제공자 및 우선순위"
+                } else {
+                    stringResource(Res.string.lyrics_sources)
+                }
+                row(lyricsSourcesTitle, "lyrics", "priority", "order", "lrclib", "musixmatch", "우선순위") {
+                    val orderedEnabled = remember(lyricsSources, lyricsSourceOrder) {
+                        LyricsSource.ordered(lyricsSourceOrder).filter { it in lyricsSources }
                     }
+                    SettingsRow(
+                        icon = Icons.Rounded.Language,
+                        title = lyricsSourcesTitle,
+                        subtitle = orderedEnabled
+                            .joinToString(" > ") { it.label }
+                            .ifEmpty { stringResource(Res.string.no_lyrics_sources_enabled) },
+                        trailing = { Chevron() },
+                        onClick = openLyricsSources,
+                    )
+                }
+                val wordSyncTitle = if (isKoLocale) "단어 싱크 우선" else "Prioritize word-sync lyrics"
+                val wordSyncSubtitle = if (isKoLocale) {
+                    "단어 싱크 가사가 아니면 계속 찾고, 없으면 가장 우선순위인 제공자의 가사를 가져옵니다"
+                } else {
+                    "Keep searching for word-by-word lyrics; fall back to the highest-priority provider if none exist"
+                }
+                row(wordSyncTitle, "lyrics", "word", "syllable", "sync", "단어", "싱크", "우선") {
+                    SettingsRow(
+                        icon = Icons.Rounded.Subtitles,
+                        title = wordSyncTitle,
+                        subtitle = wordSyncSubtitle,
+                        trailing = {
+                            Switch(
+                                checked = prioritizeSyllableSync,
+                                onCheckedChange = AppSettings::setPrioritizeSyllableSync,
+                                colors = SwitchDefaults.colors(
+                                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                    checkedBorderColor = MaterialTheme.colorScheme.primary,
+                                ),
+                            )
+                        },
+                        onClick = { AppSettings.setPrioritizeSyllableSync(!prioritizeSyllableSync) },
+                    )
                 }
                 if (onTranslationLanguage != null) {
                     val translationLanguageTitle = stringResource(Res.string.translation_language)
@@ -1171,7 +1206,6 @@ fun SettingsScreen(
                 }
                 val simultaneousPronunciation by AppSettings.lyricsSimultaneousPronunciationAndTranslation
                     .collectAsStateWithLifecycle()
-                val isKoLocale = appLanguageTag().startsWith("ko", ignoreCase = true)
                 val simultaneousTitle = if (isKoLocale) {
                     "발음 표기와 번역 함께 보기"
                 } else {
@@ -1866,6 +1900,12 @@ fun SettingsScreen(
                     Text(stringResource(Res.string.cancel))
                 }
             },
+        )
+    }
+
+    if (showSharedLyricsSources) {
+        com.music.manychord.ui.components.SharedLyricsSourcesDialog(
+            onDismiss = { showSharedLyricsSources = false },
         )
     }
 

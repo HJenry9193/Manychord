@@ -18,10 +18,17 @@ final class CastNativeImpl: NSObject, CastNative, GCKSessionManagerListener, GCK
         let options = GCKCastOptions(discoveryCriteria: GCKDiscoveryCriteria(applicationID: kGCKDefaultMediaReceiverApplicationID))
         // Leaving the receiver running after the phone lets go keeps a TV on a "casting" screen with nothing driving it.
         options.stopReceiverApplicationWhenEndingSession = true
+        // Keep the Cast session alive when the user locks the screen or backgrounds the app,
+        // and allow hardware volume buttons to control the Cast receiver volume directly.
+        options.suspendSessionsWhenBackgrounded = false
+        options.physicalVolumeButtonsWillControlDeviceVolume = true
+        options.disableDiscoveryAutostart = false
         GCKCastContext.setSharedInstanceWith(options)
         let context = GCKCastContext.sharedInstance()
         context.sessionManager.add(self)
         context.discoveryManager.add(self)
+        context.discoveryManager.passiveScan = true
+        context.discoveryManager.startDiscovery()
         if let session = context.sessionManager.currentCastSession { began(session, resumed: true) }
     }
 
@@ -144,7 +151,15 @@ final class CastNativeImpl: NSObject, CastNative, GCKSessionManagerListener, GCK
     // MARK: The receiver's queue
 
     private func queueItem(_ item: CastItem, autoplay: Bool) -> GCKMediaQueueItem? {
-        guard let url = URL(string: item.url) else { return nil }
+        var streamUrlString = item.url
+        var streamMime = item.mimeType
+        if let relayed = CastRelayServer.shared.register(url: item.url, headers: item.headers, mimeType: item.mimeType) {
+            streamUrlString = relayed.url
+            streamMime = relayed.mimeType
+        } else if item.url.hasPrefix("file:") || item.url.contains("://127.0.0.1") {
+            return nil
+        }
+        guard let url = URL(string: streamUrlString) else { return nil }
         let metadata = GCKMediaMetadata(metadataType: .musicTrack)
         metadata.setString(item.title, forKey: kGCKMetadataKeyTitle)
         if let artist = item.artist { metadata.setString(artist, forKey: kGCKMetadataKeyArtist) }
@@ -152,7 +167,7 @@ final class CastNativeImpl: NSObject, CastNative, GCKSessionManagerListener, GCK
         if let art = item.artworkUrl.flatMap(URL.init(string:)) { metadata.addImage(GCKImage(url: art, width: 0, height: 0)) }
         let info = GCKMediaInformationBuilder(contentURL: url)
         info.streamType = .buffered
-        info.contentType = item.mimeType
+        info.contentType = streamMime
         info.metadata = metadata
         info.customData = [Self.mediaIdKey: item.mediaId]
         let builder = GCKMediaQueueItemBuilder()
@@ -162,7 +177,11 @@ final class CastNativeImpl: NSObject, CastNative, GCKSessionManagerListener, GCK
     }
 
     func load(item: CastItem, positionMs: Int64, autoplay: Bool) {
-        guard let client, let queued = queueItem(item, autoplay: true) else { return }
+        guard let client else { return }
+        guard let queued = queueItem(item, autoplay: true) else {
+            listener?.onStatus(mediaId: item.mediaId, positionMs: 0, durationMs: 0, state: 5)
+            return
+        }
         let queue = GCKMediaQueueDataBuilder(queueType: .generic)
         queue.items = [queued]
         queue.startIndex = 0

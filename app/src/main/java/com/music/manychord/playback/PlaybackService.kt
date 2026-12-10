@@ -1952,36 +1952,69 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun resolveForCast(item: MediaItem): CastStream? = withContext(Dispatchers.IO) {
         val uri = item.localConfiguration?.uri ?: return@withContext null
         val resolver = streamResolver ?: return@withContext null
-        val resolved = resolver.resolveDataSpec(DataSpec(uri)).uri
-        if (resolved.scheme == "http" || resolved.scheme == "https") return@withContext castable(resolved)
-        // A downloaded track plays from a file on this phone, which a receiver cannot reach: it was refused with
-        // "can't cast this track", which is why some songs cast and others not (#28). Its remote stream is resolved
-        // instead, the way a track that was never downloaded is (BitChord #1085). Only for a download of a known
-        // YouTube id; a device file has nothing to fall back to.
-        val videoId = item.mediaId.takeIf { it.isNotBlank() && (uri.scheme == "file" || uri.scheme == "content") }
-            ?.takeIf { Downloads.saved.value.containsKey(it) }
+        val spec = runCatching { resolver.resolveDataSpec(DataSpec(uri)) }.getOrNull()
+        val resolved = spec?.uri
+        if (resolved != null && (resolved.scheme == "http" || resolved.scheme == "https")) {
+            return@withContext castable(resolved, spec.httpRequestHeaders)
+        }
+        // Local file on this phone (other than a DASH .mpd manifest, which references local paths):
+        // stream it directly to the receiver over CastRelay if LAN is reachable!
+        if (resolved != null && resolved.scheme == "file") {
+            val path = resolved.path
+            if (!path.isNullOrBlank() && !path.endsWith(".mpd", ignoreCase = true)) {
+                val file = java.io.File(path)
+                if (file.isFile) {
+                    val mime = CastPlayback.mimeTypeOf(resolved)
+                    CastRelay.lanAddress()?.let { host ->
+                        castRelay.urlFor(url = resolved.toString(), host = host, mimeType = mime, localFile = file)?.let { relayed ->
+                            return@withContext CastStream(relayed, mime)
+                        }
+                    }
+                }
+            }
+        }
+        // Fallback for a Tidal local .mpd manifest, content:// download, or missing local file:
+        // resolve the YouTube progressive stream for known YouTube video IDs.
+        val videoId = item.mediaId.takeIf { it.isNotBlank() && SourceRegistry.parseTrackKey(it) == null }
             ?: return@withContext null
-        runCatching { resolver.resolveDataSpec(DataSpec(Uri.parse("laya://watch?v=$videoId"))).uri }
-            .getOrNull()
-            ?.takeIf { it.scheme == "http" || it.scheme == "https" }
-            ?.let(::castable)
+        val ytUrl = runCatching { withTimeout(RESOLVE_TIMEOUT_MS) { StreamResolver.resolve(videoId) } }.getOrNull()
+            ?: return@withContext null
+        castable(Uri.parse(ytUrl), StreamResolver.mediaHeadersFor(ytUrl))
     }
 
     /**
-     * What the receiver is handed for a resolved stream. Behind the in-app proxy the URL was asked for from the
-     * proxy's address and is tied to it, so the receiver gets it through this phone instead ([CastRelay], #28).
-     * Without one, or with no local network address to serve on, the URL itself, as before.
+     * What the receiver is handed for a resolved stream.
+     *
+     * Relayed through [CastRelay] whenever the phone is on the local network and:
+     *  - an in-app proxy / WireGuard tunnel is active (`ip=` in the URL belongs to the tunnel),
+     *  - custom HTTP headers are required (e.g. `googlevideo.com` client User-Agent or addon headers), or
+     *  - the stream is a YouTube `googlevideo.com` URL (which binds to the phone's egress IPv4/IPv6/cellular
+     *    and throttles unbounded reads unless fetched in bounded chunks).
      */
-    private fun castable(stream: Uri): CastStream {
+    private fun castable(stream: Uri, headers: Map<String, String> = emptyMap()): CastStream {
         val mime = CastPlayback.mimeTypeOf(stream)
-        if (com.music.manychord.data.Http.configuredRoute.kind == com.music.manychord.data.AppProxyKind.DIRECT) {
-            return CastStream(stream.toString(), mime)
+        val url = stream.toString()
+        val host = stream.host?.lowercase().orEmpty()
+        val isYouTube = host == "googlevideo.com" || host.endsWith(".googlevideo.com") ||
+            host == "gvt1.com" || host.endsWith(".gvt1.com")
+        val needsRelay = com.music.manychord.data.Http.configuredRoute.kind != com.music.manychord.data.AppProxyKind.DIRECT ||
+            headers.isNotEmpty() ||
+            isYouTube
+        if (!needsRelay) {
+            return CastStream(url, mime)
         }
-        val relayed = CastRelay.lanAddress()?.let { castRelay.urlFor(stream.toString(), it) }
-        return CastStream(relayed ?: stream.toString(), mime)
+        val relayed = CastRelay.lanAddress()?.let { lan ->
+            castRelay.urlFor(url = url, host = lan, headers = headers, mimeType = mime)
+        }
+        return CastStream(relayed ?: url, mime)
     }
 
-    private val castRelay by lazy { CastRelay(client = { com.music.manychord.data.Http.client }) }
+    private val castRelay by lazy {
+        CastRelay(
+            client = { com.music.manychord.data.Http.client },
+            directClient = { com.music.manychord.data.Http.directClient },
+        )
+    }
 
     private fun createCrossfadeController() = CrossfadeController(
             scope,

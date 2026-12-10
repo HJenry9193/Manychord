@@ -111,7 +111,12 @@ fun TvNowPlayingScreen(
     val shuffle by com.music.manychord.playback.QueueShuffle.enabled.collectAsState()
     val autoplay by AppSettings.autoplay.collectAsState()
 
-    LaunchedEffect(song.videoId, durationMs) {
+    val syncedLyricsEnabled by AppSettings.syncedLyrics.collectAsState()
+    val lyricsSources by AppSettings.lyricsSources.collectAsState()
+    val lyricsSourceOrder by AppSettings.lyricsSourceOrder.collectAsState()
+    val prioritizeSyllableSync by AppSettings.prioritizeSyllableSync.collectAsState()
+
+    LaunchedEffect(song.videoId, durationMs, syncedLyricsEnabled, lyricsSources, lyricsSourceOrder, prioritizeSyllableSync) {
         viewModel.loadLyrics(
             videoId = song.videoId,
             title = song.title,

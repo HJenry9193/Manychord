@@ -8,8 +8,8 @@ options:
 settings:
   base:
     # A tag build overrides this with the tag's version (.github/workflows/release.yml).
-    MARKETING_VERSION: "1.0.16"
-    CURRENT_PROJECT_VERSION: "17"
+    MARKETING_VERSION: "1.0.17"
+    CURRENT_PROJECT_VERSION: "18"
 packages:
   # Vendored: Microsoft deleted microsoft/onnxruntime-swift-package-manager (and
   # onnxruntime itself) in November 2026, so the remote package cannot resolve.
@@ -95,6 +95,11 @@ targets:
           fi
           # Build LayaKit via Kotlin/Native's static-cache pipeline (CONFIGURATION=Debug -> ~2-5 min instead of ~58 min)
           # while Xcode's own Swift (-O WMO), C++ DSP (-O3), ONNX Runtime, and Go WireGuard (-O2) remain full Release.
+          # Pre-built in CI so setup-gradle caches everything cleanly; build here only when invoked locally in Xcode.
+          if [ -f "$SRCROOT/../sharedUi/build/xcode-frameworks/Debug/${SDK_NAME}/LayaKit.framework/LayaKit" ]; then
+            echo "LayaKit.framework already built; reusing sharedUi/build/xcode-frameworks/Debug/${SDK_NAME}/LayaKit.framework"
+            exit 0
+          fi
           CONFIGURATION=Debug ./gradlew :sharedUi:embedAndSignAppleFrameworkForXcode --build-cache --no-daemon
 
   # The home-screen widgets (Android's four), WidgetKit. iOS 17: interactive buttons start there.
