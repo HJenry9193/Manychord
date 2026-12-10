@@ -14,8 +14,8 @@ concurrency:
 jobs:
   build-ipa:
     name: iOS · unsigned IPA
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: macos-26-intel
+    timeout-minutes: 90
     env:
       ANDROID_HOME: /nonexistent
       ANDROID_SDK_ROOT: /nonexistent
@@ -53,11 +53,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.konan
-          key: konan-static-v2-${{ runner.os }}-${{ hashFiles('build.gradle.kts', 'shared/build.gradle.kts', 'sharedUi/build.gradle.kts') }}
+          key: konan-static-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build.gradle.kts', 'shared/build.gradle.kts', 'sharedUi/build.gradle.kts') }}
           restore-keys: |
-            konan-static-v2-${{ runner.os }}-
-            konan-static-${{ runner.os }}-
-            konan-${{ runner.os }}-
+            konan-static-v2-${{ runner.os }}-${{ runner.arch }}-
+            konan-static-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Cache Google Cast SDK & WireGuard static archive
         uses: actions/cache@v4

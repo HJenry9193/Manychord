@@ -104,9 +104,9 @@ jobs:
 
   desktop-macos:
     name: Desktop · macOS
-    # Wait for Linux check first so macOS runner slots stay completely free for iOS IPA builds on push!
+    # Use macos-26-intel to avoid GitHub's macOS arm64 runner capacity outage, and wait for Linux check first.
     needs: [desktop-linux]
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
 

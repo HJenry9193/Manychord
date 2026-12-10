@@ -18,9 +18,9 @@ concurrency:
 jobs:
   ios:
     name: iOS · unsigned IPA (Priority)
-    # Xcode 26+: the alternate app icons are Icon Composer (.icon) documents, which Xcode 16 silently leaves out.
-    # Placed FIRST and macOS desktop builds wait (`needs: [ios]`) so iOS grabs the macOS runner immediately with zero queue delay.
-    runs-on: macos-26
+    # Runs on macos-26-intel (macOS 26.6 + Xcode 26.6 on x64 hardware), bypassing GitHub's overloaded
+    # macOS arm64 runner pool while keeping Xcode 26 Icon Composer (.icon) Liquid Glass icons & iOS arm64 SDK intact!
+    runs-on: macos-26-intel
     timeout-minutes: 90
     env:
       # Runner has an Android SDK; point at nothing so settings.gradle.kts only configures KMP modules.
@@ -58,11 +58,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.konan
-          key: konan-static-v2-${{ runner.os }}-${{ hashFiles('build.gradle.kts', 'shared/build.gradle.kts', 'sharedUi/build.gradle.kts') }}
+          key: konan-static-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build.gradle.kts', 'shared/build.gradle.kts', 'sharedUi/build.gradle.kts') }}
           restore-keys: |
-            konan-static-v2-${{ runner.os }}-
-            konan-static-${{ runner.os }}-
-            konan-${{ runner.os }}-
+            konan-static-v2-${{ runner.os }}-${{ runner.arch }}-
+            konan-static-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Cache Google Cast SDK & WireGuard static archive
         uses: actions/cache@v4
@@ -224,6 +223,18 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+      - name: Publish Android APKs immediately to Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Manychord ${{ github.ref_name }}
+          draft: false
+          generate_release_notes: true
+          files: dist/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   linux:
     name: Linux · AppImage, deb, rpm
     runs-on: ubuntu-22.04
@@ -297,6 +308,18 @@ jobs:
         with:
           name: linux-artifacts
           path: dist/*
+
+      - name: Publish Linux packages immediately to Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Manychord ${{ github.ref_name }}
+          draft: false
+          generate_release_notes: true
+          files: dist/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   windows:
     name: Windows · installer, msi, portable
@@ -373,18 +396,22 @@ jobs:
           name: windows-artifacts
           path: dist/*
 
-  macos:
-    name: macOS · dmg, pkg, zip (${{ matrix.arch }})
-    # Wait for iOS IPA to finish first so macOS desktop jobs never compete with iOS for macOS runner slots.
+      - name: Publish Windows packages immediately to Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Manychord ${{ github.ref_name }}
+          draft: false
+          generate_release_notes: true
+          files: dist/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  macos-x64:
+    name: macOS · dmg, pkg, zip (x64)
     needs: [ios]
-    strategy:
-      matrix:
-        include:
-          - os: macos-26
-            arch: arm64
-          - os: macos-15-intel
-            arch: x64
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -430,25 +457,116 @@ jobs:
       - name: Collect
         run: |
           v="${{ steps.version.outputs.value }}"
-          arch="${{ matrix.arch }}"
           mkdir -p dist
           for f in desktopApp/build/compose/binaries/main/dmg/*.dmg; do
-            [ -f "$f" ] && cp "$f" "dist/Manychord-$v-macos-$arch.dmg"
+            [ -f "$f" ] && cp "$f" "dist/Manychord-$v-macos-x64.dmg"
           done
           for f in desktopApp/build/compose/binaries/main/pkg/*.pkg; do
-            [ -f "$f" ] && cp "$f" "dist/Manychord-$v-macos-$arch.pkg"
+            [ -f "$f" ] && cp "$f" "dist/Manychord-$v-macos-x64.pkg"
           done
-          ditto -c -k --keepParent desktopApp/build/compose/binaries/main/app/Manychord.app "dist/Manychord-$v-macos-$arch.zip"
+          ditto -c -k --keepParent desktopApp/build/compose/binaries/main/app/Manychord.app "dist/Manychord-$v-macos-x64.zip"
           ls -lh dist
 
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-${{ matrix.arch }}-artifacts
+          name: macos-x64-artifacts
           path: dist/*
 
+      - name: Publish macOS x64 packages immediately to Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Manychord ${{ github.ref_name }}
+          draft: false
+          generate_release_notes: true
+          files: dist/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  macos-arm64:
+    name: macOS · dmg, pkg, zip (arm64)
+    needs: [ios]
+    # GitHub's macOS arm64 pool intermittently fails runner acquisition due to capacity constraints;
+    # continue-on-error keeps the overall release workflow & SHA256SUMS green even if GitHub drops arm64 Mac runners.
+    continue-on-error: true
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Work out the version
+        id: version
+        run: |
+          version="${{ inputs.version }}"
+          [ -n "$version" ] || version="${GITHUB_REF_NAME#v}"
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+          echo "Building $version"
+
+      - name: Write local.properties
+        run: |
+          echo "LASTFM_API_KEY=${{ secrets.LASTFM_API_KEY }}" > local.properties
+          echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}" >> local.properties
+          echo "LOSSLESS_USER_AGENT=${{ vars.LOSSLESS_USER_AGENT }}" >> local.properties
+          echo "LISTEN_TOGETHER_SERVER=${{ secrets.LISTEN_TOGETHER_SERVER }}" >> local.properties
+          echo "SIGNATURE_API_URL=${{ secrets.SIGNATURE_API_URL }}" >> local.properties
+
+      - run: chmod +x gradlew
+
+      - name: Tests
+        run: ./gradlew :shared:jvmTest :desktopUi:jvmTest :desktopApp:test -Playa.version=${{ steps.version.outputs.value }}
+
+      - name: Build DMG, PKG and the app bundle
+        run: |
+          ./gradlew :desktopApp:packageDmg :desktopApp:packagePkg :desktopApp:createDistributable \
+            -Playa.version=${{ steps.version.outputs.value }}
+
+      - name: The analyser and models are in the jar
+        run: |
+          jar=$(ls desktopApp/build/compose/binaries/main/app/Manychord.app/Contents/app/desktopApp*.jar)
+          jar tf "$jar" | grep -q 'models/.*\.onnx'
+
+      - name: Collect
+        run: |
+          v="${{ steps.version.outputs.value }}"
+          mkdir -p dist
+          for f in desktopApp/build/compose/binaries/main/dmg/*.dmg; do
+            [ -f "$f" ] && cp "$f" "dist/Manychord-$v-macos-arm64.dmg"
+          done
+          for f in desktopApp/build/compose/binaries/main/pkg/*.pkg; do
+            [ -f "$f" ] && cp "$f" "dist/Manychord-$v-macos-arm64.pkg"
+          done
+          ditto -c -k --keepParent desktopApp/build/compose/binaries/main/app/Manychord.app "dist/Manychord-$v-macos-arm64.zip"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-artifacts
+          path: dist/*
+
+      - name: Publish macOS arm64 packages to Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Manychord ${{ github.ref_name }}
+          draft: false
+          generate_release_notes: true
+          files: dist/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   release:
-    name: Publish All Platforms
-    needs: [ios, android, linux, windows, macos]
+    name: Publish Checksums
+    needs: [ios, android, linux, windows, macos-x64, macos-arm64]
+    if: always() && needs.ios.result == 'success' && needs.android.result == 'success' && needs.linux.result == 'success' && needs.windows.result == 'success' && needs.macos-x64.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
