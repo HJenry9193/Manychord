@@ -50,6 +50,7 @@ import com.music.manychord.AppIcon
 import com.music.manychord.R
 import com.music.manychord.data.LocalMediaRepository
 import com.music.manychord.data.listentogether.ListenTogether
+import com.music.manychord.data.model.durationMillis
 import com.music.manychord.data.settings.AppSettings
 import com.music.manychord.data.sources.DeviceCodecs
 import com.music.manychord.data.stats.Backup
@@ -256,6 +257,66 @@ object AndroidSettingsHost : SettingsHost {
         loader.diskCache?.clear()
         Toast.makeText(context, context.getString(R.string.image_cache_cleared), Toast.LENGTH_SHORT).show()
     }
+
+    override val batchDownloadMissingLyrics: (suspend (onProgress: (done: Int, total: Int) -> Unit) -> Pair<Int, Int>)
+        get() = { onProgress ->
+            val context = appContext
+            val saved = com.music.manychord.download.Downloads.saved.value.entries.toList()
+            if (context == null || saved.isEmpty()) {
+                0 to 0
+            } else {
+                var fetched = 0
+                val total = saved.size
+                val sources = AppSettings.lyricsSources.value
+                val order = AppSettings.lyricsSourceOrder.value
+                val wordFirst = AppSettings.prioritizeSyllableSync.value
+                val autoTranslate = AppSettings.lyricsAutoTranslate.value
+                val targetLang = AppSettings.translationLanguage.value.ifBlank {
+                    java.util.Locale.getDefault().toLanguageTag()
+                }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    saved.forEachIndexed { index, (videoId, localUri) ->
+                        onProgress(index + 1, total)
+                        val existing = com.music.manychord.data.lyrics.EmbeddedLyrics.forUri(context, localUri)
+                        val lines = if (!existing.isNullOrEmpty()) {
+                            existing
+                        } else {
+                            val meta = runCatching {
+                                com.music.manychord.data.YtMusicRepository.trackLinks(videoId).getOrNull()
+                            }.getOrNull()
+                            val result = runCatching {
+                                com.music.manychord.data.lyrics.LyricsRepository.lyrics(
+                                    videoId = videoId,
+                                    title = meta?.title.orEmpty(),
+                                    artist = meta?.artist.orEmpty(),
+                                    durationMs = meta?.durationMillis() ?: 0L,
+                                    album = meta?.albumName,
+                                    sources = sources,
+                                    order = order,
+                                    prioritizeSyllableSync = wordFirst,
+                                )
+                            }.getOrNull()
+                            if (result != null && result.lines.any { it.text.isNotBlank() }) {
+                                fetched++
+                                result.lines
+                            } else {
+                                null
+                            }
+                        }
+                        if (autoTranslate && !lines.isNullOrEmpty()) {
+                            runCatching {
+                                com.music.manychord.data.lyrics.LyricsTranslation.translate(
+                                    trackId = videoId,
+                                    lines = lines,
+                                    targetLanguageTag = targetLang,
+                                )
+                            }
+                        }
+                    }
+                }
+                fetched to total
+            }
+        }
 }
 
 /** "3 months of listening" — the unit a backup is actually measured in. */

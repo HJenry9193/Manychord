@@ -208,6 +208,32 @@ private fun StorageGroup() {
             },
         )
         RowDivider()
+        var batchRunning by remember { mutableStateOf(false) }
+        var batchStatus by remember { mutableStateOf<String?>(null) }
+        val checkingLabel = iosText("확인 중…", "Checking…")
+        SettingsRow(
+            title = iosText("누락된 가사 일괄 다운로드", "Download missing lyrics"),
+            subtitle = batchStatus ?: iosText("다운로드한 곡의 가사·번역을 오프라인으로 저장합니다", "Fetch and cache lyrics & translations for downloaded songs"),
+            enabled = !batchRunning,
+            onClick = {
+                scope.launch {
+                    batchRunning = true
+                    batchStatus = checkingLabel
+                    val (fetched, total) = runCatching {
+                        IosSettingsHost.batchDownloadMissingLyrics { done, all ->
+                            batchStatus = if (Prefs.language.value == "ko") "$done / $all 확인 중…" else "$done / $all checked…"
+                        }
+                    }.getOrDefault(0 to 0)
+                    batchStatus = when {
+                        total == 0 -> if (Prefs.language.value == "ko") "다운로드한 곡이 없습니다" else "No downloaded songs"
+                        fetched == 0 -> if (Prefs.language.value == "ko") "모든 다운로드 곡(${total}곡)에 가사가 있습니다" else "All $total downloaded songs already have lyrics"
+                        else -> if (Prefs.language.value == "ko") "${fetched}곡의 가사를 새로 저장했습니다 (${total}곡 확인)" else "Saved lyrics for $fetched of $total songs"
+                    }
+                    batchRunning = false
+                }
+            },
+        )
+        RowDivider()
         val days by Prefs.cacheAutoClearDays.collectAsState()
         var picking by remember { mutableStateOf(false) }
         Box {

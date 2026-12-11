@@ -796,7 +796,8 @@ object Musixmatch {
                 val start = cuts[i]
                 val end = cuts[i + 1]
                 if (end > start && start < m) {
-                    tokens.subList(start, end.coerceAtMost(m)).joinToString(" ")
+                    val rawPart = tokens.subList(start, end.coerceAtMost(m)).joinToString(" ")
+                    cleanSplitBoundary(rawPart, isFirst = i == 0, isLast = i == k - 1)
                 } else {
                     ""
                 }
@@ -819,13 +820,25 @@ object Musixmatch {
                 val maxNext = cLen - (k - 1 - i)
                 if (next < minNext) next = minNext
                 if (next > maxNext) next = maxNext
-                out.add(chars.subList(prev, next).joinToString("").trim())
+                val rawPart = chars.subList(prev, next).joinToString("").trim()
+                out.add(cleanSplitBoundary(rawPart, isFirst = i == 0, isLast = i == k - 1))
                 prev = next
             }
             return out
         }
 
         return List(k) { if (it == 0) trimmed else "" }
+    }
+
+    private fun cleanSplitBoundary(part: String, isFirst: Boolean, isLast: Boolean): String {
+        var s = part.trim()
+        if (!isFirst) {
+            s = s.trimStart(',', '，', '、', ';', ' ').trimStart()
+        }
+        if (!isLast) {
+            s = s.trimEnd(',', '，', '、', ';', ' ').trimEnd()
+        }
+        return s
     }
 
     suspend fun mapTranslationsToLines(

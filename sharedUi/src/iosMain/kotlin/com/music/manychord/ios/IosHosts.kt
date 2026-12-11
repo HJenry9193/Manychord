@@ -11,6 +11,7 @@ import com.music.manychord.data.canvas.CanvasRepository
 import com.music.manychord.data.lyrics.LyricLine
 import com.music.manychord.data.lyrics.LyricsTranslation
 import com.music.manychord.data.model.Song
+import com.music.manychord.data.model.durationMillis
 import com.music.manychord.data.settings.AppSettings
 import com.music.manychord.data.settings.LastPlayerScreen
 import com.music.manychord.data.settings.LibraryViewType
@@ -77,6 +78,67 @@ internal object IosSettingsHost : SettingsHost {
             IosPlayerHost.showMessage(msg)
         }
     }
+
+    override val batchDownloadMissingLyrics: (suspend (onProgress: (done: Int, total: Int) -> Unit) -> Pair<Int, Int>)
+        get() = { onProgress ->
+            val songs = (IosDownloads.page().songs as? com.music.manychord.data.model.UiState.Success)?.data.orEmpty()
+            if (songs.isEmpty()) {
+                0 to 0
+            } else {
+                var fetched = 0
+                val total = songs.size
+                val sources = AppSettings.lyricsSources.value
+                val order = AppSettings.lyricsSourceOrder.value
+                val wordFirst = AppSettings.prioritizeSyllableSync.value
+                val autoTranslate = AppSettings.lyricsAutoTranslate.value
+                val autoRomanize = AppSettings.lyricsAutoRomanize.value
+                val targetLang = AppSettings.translationLanguage.value.ifBlank {
+                    com.music.manychord.data.settings.IosCustomization.language.value
+                }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    songs.forEachIndexed { index, song ->
+                        onProgress(index + 1, total)
+                        val result = runCatching {
+                            com.music.manychord.data.lyrics.LyricsRepository.lyrics(
+                                videoId = song.videoId,
+                                title = song.title,
+                                artist = song.artist,
+                                durationMs = song.durationMillis(),
+                                album = song.albumName,
+                                sources = sources,
+                                order = order,
+                                prioritizeSyllableSync = wordFirst,
+                            )
+                        }.getOrNull()
+                        if (result != null && result.lines.any { it.text.isNotBlank() }) {
+                            fetched++
+                            if (autoTranslate) {
+                                runCatching {
+                                    LyricsTranslation.translate(
+                                        trackId = song.videoId,
+                                        lines = result.lines,
+                                        targetLanguageTag = targetLang,
+                                        title = song.title,
+                                        artist = song.artist,
+                                        durationMs = song.durationMillis(),
+                                    )
+                                }
+                            }
+                            if (autoRomanize) {
+                                runCatching {
+                                    LyricsTranslation.romanize(
+                                        trackId = song.videoId,
+                                        lines = result.lines,
+                                        targetLanguageTag = targetLang,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                fetched to total
+            }
+        }
     @Composable
     override fun versionName() =
         NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: "1.0.17"

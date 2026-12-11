@@ -1475,6 +1475,44 @@ fun SettingsScreen(
                     onClick = host::clearImageCache,
                 )
             }
+            host.batchDownloadMissingLyrics?.let { batchFetch ->
+                val isKo = appLanguageTag().startsWith("ko", ignoreCase = true)
+                val batchScope = rememberCoroutineScope()
+                var running by remember { mutableStateOf(false) }
+                var progressText by remember { mutableStateOf<String?>(null) }
+                val batchTitle = if (isKo) "누락된 가사 일괄 다운로드" else "Download missing lyrics"
+                val batchSubtitle = progressText ?: if (isKo) {
+                    "다운로드한 곡의 가사(단어 싱크·번역 포함)를 한 번에 저장합니다"
+                } else {
+                    "Fetch and save lyrics (with word-sync & translations) for downloaded songs"
+                }
+                row(batchTitle, "lyrics", "offline", "download", "cache", "가사", "오프라인") {
+                    SettingsRow(
+                        icon = Icons.Rounded.Download,
+                        title = batchTitle,
+                        subtitle = batchSubtitle,
+                        enabled = !running,
+                        onClick = {
+                            if (running) return@SettingsRow
+                            running = true
+                            progressText = if (isKo) "확인 중…" else "Checking…"
+                            batchScope.launch {
+                                val (fetched, total) = runCatching {
+                                    batchFetch { done, all ->
+                                        progressText = if (isKo) "$done / $all 확인 중…" else "$done / $all checked…"
+                                    }
+                                }.getOrDefault(0 to 0)
+                                progressText = when {
+                                    total == 0 -> if (isKo) "다운로드한 곡이 없습니다" else "No downloaded songs"
+                                    fetched == 0 -> if (isKo) "모든 다운로드 곡(${total}곡)에 가사가 있습니다" else "All $total downloaded songs already have lyrics"
+                                    else -> if (isKo) "${fetched}곡의 가사를 새로 저장했습니다 (${total}곡 확인)" else "Saved lyrics for $fetched of $total songs"
+                                }
+                                running = false
+                            }
+                        },
+                    )
+                }
+            }
         }
 
         // Only in a build that carries the watch app — see app/build.gradle.kts.

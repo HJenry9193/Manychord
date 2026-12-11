@@ -67,6 +67,13 @@ interface SettingsHost {
 
     fun clearSongCache() {}
     fun clearImageCache() {}
+
+    /**
+     * Batch-downloads missing lyrics (and optional translation/romanization cache)
+     * for all downloaded tracks. Returns `(fetchedCount, totalChecked)`.
+     */
+    val batchDownloadMissingLyrics: (suspend (onProgress: (done: Int, total: Int) -> Unit) -> Pair<Int, Int>)?
+        get() = null
 }
 
 private val NO_PARTY = MutableStateFlow(PartyInfo(null, 0))
