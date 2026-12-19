@@ -156,6 +156,8 @@ object AppSettings {
 
     private lateinit var prefs: Prefs
 
+    val isInitialized: Boolean get() = ::prefs.isInitialized
+
     /** Only for the Discord, WebDAV and SMB secrets — everything else on here is plain prefs. */
     private lateinit var host: AppSettingsHost
 

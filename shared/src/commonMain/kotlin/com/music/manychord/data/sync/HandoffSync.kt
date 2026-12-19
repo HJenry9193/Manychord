@@ -134,21 +134,24 @@ object HandoffSync {
     )
 
     fun applySettings(state: SettingsState) {
-        val validSources = state.lyricsSources
-            .mapNotNull { name -> LyricsSource.entries.firstOrNull { it.name == name } }
-            .toSet()
-        if (validSources.isNotEmpty()) AppSettings.setLyricsSources(validSources)
-        val validOrder = state.lyricsSourceOrder
-            .mapNotNull { name -> LyricsSource.entries.firstOrNull { it.name == name } }
-        if (validOrder.isNotEmpty()) AppSettings.setLyricsSourceOrder(LyricsSource.ordered(validOrder))
-        AppSettings.setPrioritizeSyllableSync(state.prioritizeSyllableSync)
-        AppSettings.setLyricsAutoTranslate(state.lyricsAutoTranslate)
-        AppSettings.setLyricsAutoRomanize(state.lyricsAutoRomanize)
-        AppSettings.setTranslationLanguage(state.translationLanguage)
-        AppSettings.setReverbEnabled(state.reverbEnabled)
-        AppSettings.setShuffleEnabled(state.shuffleEnabled)
-        AppSettings.setRepeatMode(state.repeatMode)
-        AppSettings.setAutoplay(state.autoplay)
+        if (!AppSettings.isInitialized) return
+        runCatching {
+            val validSources = state.lyricsSources
+                .mapNotNull { name -> LyricsSource.entries.firstOrNull { it.name == name } }
+                .toSet()
+            if (validSources.isNotEmpty()) AppSettings.setLyricsSources(validSources)
+            val validOrder = state.lyricsSourceOrder
+                .mapNotNull { name -> LyricsSource.entries.firstOrNull { it.name == name } }
+            if (validOrder.isNotEmpty()) AppSettings.setLyricsSourceOrder(LyricsSource.ordered(validOrder))
+            AppSettings.setPrioritizeSyllableSync(state.prioritizeSyllableSync)
+            AppSettings.setLyricsAutoTranslate(state.lyricsAutoTranslate)
+            AppSettings.setLyricsAutoRomanize(state.lyricsAutoRomanize)
+            AppSettings.setTranslationLanguage(state.translationLanguage)
+            AppSettings.setReverbEnabled(state.reverbEnabled)
+            AppSettings.setShuffleEnabled(state.shuffleEnabled)
+            AppSettings.setRepeatMode(state.repeatMode)
+            AppSettings.setAutoplay(state.autoplay)
+        }
     }
 
     @OptIn(ExperimentalEncodingApi::class)
