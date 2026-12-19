@@ -96,12 +96,14 @@ private fun desktopMain() = application {
             DesktopMacFrame.updateCornerRadius(maximized)
         }
     }
+    val alwaysOnTop by DesktopMiniMode.alwaysOnTop.collectAsState()
     Window(
         onCloseRequest = { if (DesktopWindowVisibility.onCloseRequest()) exitApplication() },
         visible = visible,
         title = "Manychord",
         icon = painterResource(Res.drawable.logo),
         state = state,
+        alwaysOnTop = alwaysOnTop,
         // No system title bar on Windows, where the application draws its own instead — see
         // [DesktopWindowChrome].
         undecorated = DesktopPlatform.drawsOwnWindowFrame,
@@ -191,6 +193,7 @@ private fun desktopMain() = application {
     }
     DesktopPictureInPictureWindow()
     DesktopMiniPlayerWindow()
+    DesktopFloatingMiniPlayerWindow()
 }
 
 // The now-playing screen's two-column layout starts at 560dp wide (LANDSCAPE_PLAYER_MIN_WIDTH in

@@ -4411,6 +4411,8 @@ fun LayaDesktopApp() {
                                     },
                                     onOpenIntegrations = { overlays.settingsPage = DesktopSettingsPage.INTEGRATIONS },
                                     onOpenProxy = { overlays.settingsPage = DesktopSettingsPage.PROXY },
+                                    onOpenMiniPlayer = { overlays.settingsPage = DesktopSettingsPage.MINI_PLAYER },
+                                    onOpenHandoff = { overlays.settingsPage = DesktopSettingsPage.HANDOFF },
                                     onOpenLicenses = { overlays.settingsPage = DesktopSettingsPage.LICENSES },
                                 )
                                 DesktopSettingsPage.EQUALIZER -> DesktopEqualizerDialog(onDismiss = ::goBack)
@@ -4456,6 +4458,8 @@ fun LayaDesktopApp() {
                                     onDismiss = ::goBack,
                                 )
                                 DesktopSettingsPage.PROXY -> DesktopProxyDialog(onDismiss = ::goBack)
+                                DesktopSettingsPage.MINI_PLAYER -> DesktopMiniAndShortcutsDialog(onDismiss = ::goBack)
+                                DesktopSettingsPage.HANDOFF -> DesktopHandoffDialog(onDismiss = ::goBack)
                                 DesktopSettingsPage.LICENSES -> DesktopLicensesPage(onDismiss = ::goBack)
                             }
                             }
@@ -6429,6 +6433,8 @@ private fun DesktopSettingsScreen(
     onTestSource: (DesktopSourceConfig) -> Unit,
     onOpenIntegrations: () -> Unit,
     onOpenProxy: () -> Unit,
+    onOpenMiniPlayer: () -> Unit,
+    onOpenHandoff: () -> Unit,
     onOpenLicenses: () -> Unit,
 ) {
     var editingSource by remember { mutableStateOf<DesktopSourceConfig?>(null) }
@@ -7253,6 +7259,18 @@ private fun DesktopSettingsScreen(
                         if (isKo) "WireGuard / 프록시" else "WireGuard / Proxy",
                         DesktopProxyStore.summary(),
                         onClick = onOpenProxy,
+                    )
+                    SettingsRow(
+                        Icons.Rounded.PictureInPictureAlt,
+                        if (isKo) "미니 플레이어(항상 위) & 단축키" else "Always-on-Top Mini Player & Shortcuts",
+                        if (isKo) "항상 위 플로팅 플레이어, 실시간 가사 오버레이 및 단축키" else "Floating mini player & custom media shortcuts",
+                        onClick = onOpenMiniPlayer,
+                    )
+                    SettingsRow(
+                        Icons.Rounded.Share,
+                        if (isKo) "이어듣기 & 설정 동기화 (Handoff)" else "Handoff & Settings Sync",
+                        if (isKo) "iOS·Android·PC 간 설정 및 재생 상태 동기화" else "Sync settings & playback across devices",
+                        onClick = onOpenHandoff,
                     )
                     SettingsToggle(
                         DesktopStrings["show_nerd_stats", "Show stats for nerds"],

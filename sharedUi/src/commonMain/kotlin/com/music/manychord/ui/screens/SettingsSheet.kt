@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Storage
@@ -1525,6 +1526,84 @@ fun SettingsScreen(
         }
 
         if (show(SettingsCategory.YOUR_DATA)) SearchableSettingsGroup(search, header = if (searching) stringResource(Res.string.your_data) else null) {
+            val isKoHandoff = appLanguageTag().startsWith("ko", ignoreCase = true)
+            var showHandoffDialog by remember { mutableStateOf(false) }
+            val handoffTitle = if (isKoHandoff) "이어듣기 & 설정 동기화 (Handoff)" else "Handoff & Settings Sync"
+            val handoffSubtitle = if (isKoHandoff) {
+                "동기화 코드로 다른 기기(iOS·Android·PC)와 설정·재생 상태를 주고받습니다"
+            } else {
+                "Share a Handoff sync code to transfer settings & playback across devices"
+            }
+            row(handoffTitle, "handoff", "sync", "cloud", "이어듣기", "동기화") {
+                SettingsRow(
+                    icon = Icons.Rounded.Share,
+                    title = handoffTitle,
+                    subtitle = handoffSubtitle,
+                    trailing = { Chevron() },
+                    onClick = { showHandoffDialog = true },
+                )
+            }
+            if (showHandoffDialog) {
+                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                var inputCode by remember { mutableStateOf("") }
+                var handoffStatus by remember { mutableStateOf<String?>(null) }
+                AlertDialog(
+                    onDismissRequest = { showHandoffDialog = false },
+                    title = { Text(handoffTitle) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = if (isKoHandoff) {
+                                    "현재 기기의 설정을 코드로 복사하거나, 다른 기기에서 복사한 코드를 붙여넣어 바로 동기화하세요."
+                                } else {
+                                    "Copy this device's sync code, or paste a code from another device to apply its settings."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            TextButton(
+                                onClick = {
+                                    val snap = com.music.manychord.data.sync.HandoffSync.Snapshot()
+                                    val code = com.music.manychord.data.sync.HandoffSync.encode(snap)
+                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(code))
+                                    handoffStatus = if (isKoHandoff) "동기화 코드를 클립보드에 복사했습니다" else "Sync code copied to clipboard"
+                                },
+                            ) {
+                                Text(if (isKoHandoff) "현재 기기 동기화 코드 복사" else "Copy this device's sync code")
+                            }
+                            OutlinedTextField(
+                                value = inputCode,
+                                onValueChange = { inputCode = it; handoffStatus = null },
+                                label = { Text(if (isKoHandoff) "다른 기기의 동기화 코드 붙여넣기" else "Paste sync code from another device") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            handoffStatus?.let { msg ->
+                                Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                val decoded = com.music.manychord.data.sync.HandoffSync.decode(inputCode).getOrNull()
+                                if (decoded != null) {
+                                    com.music.manychord.data.sync.HandoffSync.applySettings(decoded.settings)
+                                    handoffStatus = if (isKoHandoff) "설정을 동기화했습니다!" else "Settings synced!"
+                                } else {
+                                    handoffStatus = if (isKoHandoff) "유효하지 않은 동기화 코드입니다" else "Invalid sync code"
+                                }
+                            },
+                        ) {
+                            Text(if (isKoHandoff) "적용" else "Apply")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showHandoffDialog = false }) {
+                            Text(stringResource(Res.string.cancel))
+                        }
+                    },
+                )
+            }
             if (onOpenReplay != null) {
                 val replayTitle = stringResource(Res.string.replay)
                 row(replayTitle, "stats", "history", "wrapped") {

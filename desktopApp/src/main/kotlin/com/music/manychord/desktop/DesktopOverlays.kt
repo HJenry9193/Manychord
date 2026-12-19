@@ -67,5 +67,7 @@ internal enum class DesktopSettingsPage {
     TRANSLATION_LANGUAGE,
     INTEGRATIONS,
     PROXY,
+    MINI_PLAYER,
+    HANDOFF,
     LICENSES,
 }
