@@ -794,6 +794,7 @@ compose.desktop {
                 "java.sql",
                 "java.xml",
                 "jdk.crypto.ec",
+                "jdk.httpserver",
                 "jdk.dynalink",
                 // JavaFX WebEngine returns JavaScript objects through netscape.javascript.JSObject.
                 // Without this module the slim production runtime crashes in twkExecuteScript,

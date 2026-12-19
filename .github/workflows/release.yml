@@ -157,6 +157,40 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Update SideStore source.json automatically
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ipa_path=$(ls dist/Manychord-*-ios.ipa | head -1)
+          name=$(basename "$ipa_path")
+          size=$(stat -f%z "$ipa_path")
+          ver="${{ steps.version.outputs.value }}"
+          build="${{ steps.version.outputs.build }}"
+          minos="16.0"
+          pub_date=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          notes=$(gh release view "$TAG" --json body -q .body 2>/dev/null || echo "Manychord $TAG")
+          [ -n "$notes" ] || notes="Manychord $TAG"
+          git fetch origin main
+          git checkout -B main origin/main
+          jq \
+            --arg v "$ver" --arg b "$build" --arg m "$minos" \
+            --arg d "$pub_date" \
+            --arg n "$notes" \
+            --arg u "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$name" \
+            --argjson s "$size" \
+            '.apps[0].versions |= ([{version: $v, buildVersion: $b, date: $d, localizedDescription: $n, downloadURL: $u, size: $s, minOSVersion: $m}] + map(select((.version != $v or .buildVersion != $b) and .downloadURL != $u)) | sort_by([(.version | split(".") | map(tonumber)), ((.buildVersion // "0") | split(".") | map(tonumber))]) | reverse)' \
+            sidestore/source.json > source.tmp
+          mv source.tmp sidestore/source.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add sidestore/source.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update SideStore source for $TAG [skip ci]"
+            git push origin main
+          fi
+
   android:
     name: Android · phone, TV, Wear OS
     runs-on: ubuntu-latest
