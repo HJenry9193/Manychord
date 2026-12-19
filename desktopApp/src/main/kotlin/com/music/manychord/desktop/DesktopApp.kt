@@ -4457,7 +4457,7 @@ fun LayaDesktopApp() {
                                     onOpenDiscordToken = { overlays.discordToken = true },
                                     onDismiss = ::goBack,
                                 )
-                                DesktopSettingsPage.PROXY -> DesktopProxyDialog(onDismiss = ::goBack)
+                                DesktopSettingsPage.PROXY -> DesktopVpnDialog(onDismiss = ::goBack)
                                 DesktopSettingsPage.MINI_PLAYER -> DesktopMiniAndShortcutsDialog(onDismiss = ::goBack)
                                 DesktopSettingsPage.HANDOFF -> DesktopHandoffDialog(onDismiss = ::goBack)
                                 DesktopSettingsPage.LICENSES -> DesktopLicensesPage(onDismiss = ::goBack)

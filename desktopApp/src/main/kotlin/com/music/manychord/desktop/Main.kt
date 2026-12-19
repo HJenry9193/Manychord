@@ -65,6 +65,9 @@ fun main() {
             available = { DesktopPoTokenWebView.available },
         ).asTokenProvider(),
     )
+    // Install switchable JVM ProxySelector and start app-wide WireGuard VPN if enabled.
+    DesktopLoginProxy.install()
+    DesktopVpn.startAppWideIfEnabled()
     // The public "apps open right now" count; see Presence.
     DesktopPresence.install()
     desktopMain()

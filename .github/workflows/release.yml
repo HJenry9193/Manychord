@@ -50,6 +50,11 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktopApp/native/wireguard/go.mod
+          cache-dependency-path: desktopApp/native/wireguard/go.sum
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
@@ -170,6 +175,11 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktopApp/native/wireguard/go.mod
+          cache-dependency-path: desktopApp/native/wireguard/go.sum
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Work out the version
@@ -179,6 +189,12 @@ jobs:
           [ -n "$version" ] || version="${GITHUB_REF_NAME#v}"
           echo "value=$version" >> "$GITHUB_OUTPUT"
           echo "Building $version"
+
+      - name: Cache persistent fallback signing keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: manychord-android-fallback-keystore-v1
 
       - name: Signing keystore
         env:
@@ -192,6 +208,14 @@ jobs:
               echo "keyAlias=${{ secrets.KEY_ALIAS }}"
               echo "keyPassword=${{ secrets.KEY_PASSWORD }}"
             } > keystore.properties
+          else
+            mkdir -p ~/.android
+            if [ ! -f ~/.android/debug.keystore ]; then
+              keytool -genkeypair -v -keystore ~/.android/debug.keystore \
+                -storepass android -alias androiddebugkey -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Manychord,O=Manychord,C=US"
+            fi
           fi
 
       - run: chmod +x gradlew
@@ -243,6 +267,11 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktopApp/native/wireguard/go.mod
+          cache-dependency-path: desktopApp/native/wireguard/go.sum
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -335,6 +364,11 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktopApp/native/wireguard/go.mod
+          cache-dependency-path: desktopApp/native/wireguard/go.sum
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: WiX Toolset 3
@@ -422,6 +456,11 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktopApp/native/wireguard/go.mod
+          cache-dependency-path: desktopApp/native/wireguard/go.sum
 
       - uses: gradle/actions/setup-gradle@v4
 

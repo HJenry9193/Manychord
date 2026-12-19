@@ -545,8 +545,46 @@ val buildWireGuardNative by tasks.registering {
     }
 }
 
+val wireguardHelperDir = layout.buildDirectory.dir("native-wg/$targetOs")
+
+val buildWireGuardHelper by tasks.registering {
+    val source = project.file("native/wireguard")
+    val outputDir = wireguardHelperDir.get().asFile
+    val exeName = if (targetOs == "windows") "laya-wg.exe" else "laya-wg"
+    inputs.dir(source)
+    inputs.property("target", "$targetOs-$isArm64")
+    outputs.dir(outputDir)
+    onlyIf {
+        source.isDirectory && findGoBinary() != null
+    }
+    doLast {
+        val go = findGoBinary() ?: return@doLast
+        outputDir.mkdirs()
+        val goOs = when (targetOs) {
+            "windows" -> "windows"
+            "macos" -> "darwin"
+            else -> "linux"
+        }
+        val goArch = if (targetOs != "windows" && isArm64) "arm64" else "amd64"
+        providers.exec {
+            workingDir(source)
+            commandLine(
+                go.absolutePath, "build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w",
+                "-o", File(outputDir, exeName).absolutePath, ".",
+            )
+            environment("GOOS", goOs)
+            environment("GOARCH", goArch)
+            environment("CGO_ENABLED", "0")
+        }.result.get().assertNormalExitValue()
+    }
+}
+
 tasks.named<ProcessResources>("processResources") {
-    dependsOn(buildAnalysisNative, buildWindowNative, buildSpeechNative, buildWireGuardNative, prepareVosk)
+    dependsOn(buildAnalysisNative, buildWindowNative, buildSpeechNative, buildWireGuardNative, buildWireGuardHelper, prepareVosk)
+    from(wireguardHelperDir) {
+        include("laya-wg", "laya-wg.exe")
+        into("native")
+    }
     from(wireguardNativeDir) {
         include("*.dylib", "*.so", "*.dll")
         into("native")
