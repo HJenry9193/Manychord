@@ -37,6 +37,7 @@ jobs:
           go test ./...
 
       - name: Deploy over SSH
+        if: ${{ secrets.DEPLOY_SSH_KEY != '' && vars.DEPLOY_HOST != '' }}
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           HOST: ${{ vars.DEPLOY_HOST }}
@@ -61,6 +62,7 @@ jobs:
               "$USER_NAME@$HOST" "sudo /usr/local/sbin/laya-deploy $BRANCH"
 
       - name: Health check
+        if: ${{ secrets.DEPLOY_SSH_KEY != '' && vars.DEPLOY_HOST != '' && vars.LISTEN_TOGETHER_HEALTH_URL != '' }}
         env:
           URL: ${{ vars.LISTEN_TOGETHER_HEALTH_URL }}
         run: |
