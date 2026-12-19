@@ -51,6 +51,7 @@ internal object DesktopUpdateChecker {
     suspend fun check(): UpdateInfo? = runCatching {
         val response = http.get(LATEST_RELEASE_URL) {
             header("Accept", "application/vnd.github+json")
+            header("User-Agent", "Manychord/$currentVersion")
         }
         if (!response.status.isSuccess()) return@runCatching null
         val release = json.parseToJsonElement(response.bodyAsText()) as? JsonObject
@@ -90,6 +91,7 @@ internal object DesktopUpdateChecker {
                 "-windows-x64-portable.zip",
             )
             DesktopPlatform.isLinux -> listOf(".AppImage", "-linux-amd64.deb")
+            DesktopPlatform.isMac -> listOf(".dmg", ".pkg", "-macos-x64.zip", "-macos-arm64.zip")
             else -> return null
         }
         val assets = release["assets"]?.jsonArray?.mapNotNull { it as? JsonObject }.orEmpty()

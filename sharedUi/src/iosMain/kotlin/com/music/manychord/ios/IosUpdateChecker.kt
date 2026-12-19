@@ -53,7 +53,10 @@ internal object IosUpdateChecker {
                     val res = NetHttp.execute(
                         HttpRequest(
                             url = LATEST_RELEASE_URL,
-                            headers = mapOf("Accept" to "application/vnd.github+json"),
+                            headers = mapOf(
+                                "Accept" to "application/vnd.github+json",
+                                "User-Agent" to "Manychord/$current",
+                            ),
                             bypassProxy = true,
                         ),
                     )

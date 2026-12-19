@@ -722,7 +722,7 @@ var inviteTemplate = template.Must(template.New("invite").Parse(`<!DOCTYPE html>
             <a id="joinBtn" href="{{.IntentURI}}" class="btn">Join Party in Laya</a>
             <p class="footer-note">
                 Didn’t open automatically? Tap the button above.<br>
-                Don't have Laya yet? <a href="https://github.com/impin2rex/Laya/releases" target="_blank" rel="noopener">Download it here</a>.
+                Don't have Manychord yet? <a href="https://github.com/HJenry9193/Manychord/releases" target="_blank" rel="noopener">Download it here</a>.
             </p>
             <script>
                 var intentUri = {{.IntentURI}};
