@@ -20,6 +20,7 @@ object DesktopStrings {
     /** The languages there are catalogues for, by IETF tag. */
     val available: List<DesktopLanguage> = listOf(
         DesktopLanguage("", "System default"),
+        DesktopLanguage("ko", "한국어"),
         DesktopLanguage("en", "English"),
         DesktopLanguage("de", "Deutsch"),
         DesktopLanguage("es", "Español"),

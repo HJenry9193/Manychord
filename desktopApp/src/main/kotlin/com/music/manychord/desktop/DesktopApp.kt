@@ -4410,6 +4410,7 @@ fun LayaDesktopApp() {
                                         }
                                     },
                                     onOpenIntegrations = { overlays.settingsPage = DesktopSettingsPage.INTEGRATIONS },
+                                    onOpenProxy = { overlays.settingsPage = DesktopSettingsPage.PROXY },
                                     onOpenLicenses = { overlays.settingsPage = DesktopSettingsPage.LICENSES },
                                 )
                                 DesktopSettingsPage.EQUALIZER -> DesktopEqualizerDialog(onDismiss = ::goBack)
@@ -4454,6 +4455,7 @@ fun LayaDesktopApp() {
                                     onOpenDiscordToken = { overlays.discordToken = true },
                                     onDismiss = ::goBack,
                                 )
+                                DesktopSettingsPage.PROXY -> DesktopProxyDialog(onDismiss = ::goBack)
                                 DesktopSettingsPage.LICENSES -> DesktopLicensesPage(onDismiss = ::goBack)
                             }
                             }
@@ -6426,6 +6428,7 @@ private fun DesktopSettingsScreen(
     onMoveSource: (DesktopSourceConfig, Int) -> Unit,
     onTestSource: (DesktopSourceConfig) -> Unit,
     onOpenIntegrations: () -> Unit,
+    onOpenProxy: () -> Unit,
     onOpenLicenses: () -> Unit,
 ) {
     var editingSource by remember { mutableStateOf<DesktopSourceConfig?>(null) }
@@ -7244,6 +7247,13 @@ private fun DesktopSettingsScreen(
             }
             if (section == DesktopSettingsSection.ADVANCED) item {
                 SettingsGroup(DesktopStrings["advanced_options", "Advanced options"]) {
+                    val isKo = DesktopStrings.resolvedTag().startsWith("ko", ignoreCase = true)
+                    SettingsRow(
+                        Icons.Rounded.Language,
+                        if (isKo) "WireGuard / 프록시" else "WireGuard / Proxy",
+                        DesktopProxyStore.summary(),
+                        onClick = onOpenProxy,
+                    )
                     SettingsToggle(
                         DesktopStrings["show_nerd_stats", "Show stats for nerds"],
                         DesktopStrings["show_nerd_stats_subtitle", "Codec, bitrate and sample rate on the player"],
