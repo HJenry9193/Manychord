@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -337,8 +338,24 @@ internal fun DesktopMiniAndShortcutsDialog(onDismiss: () -> Unit) {
 internal fun DesktopHandoffDialog(onDismiss: () -> Unit) {
     val isKo = DesktopStrings.resolvedTag().startsWith("ko", ignoreCase = true)
     val clipboard = LocalClipboardManager.current
+    val persistence = remember { DesktopPersistence() }
+    val linkedDevices by HandoffSync.devices.collectAsState()
+    var deviceName by remember {
+        mutableStateOf(
+            persistence.string("handoff_device_name")
+                ?.takeIf { it.isNotBlank() }
+                ?: runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrDefault("Manychord PC"),
+        )
+    }
+    var deviceType by remember {
+        mutableStateOf(persistence.string("handoff_device_type")?.takeIf { it.isNotBlank() } ?: "desktop")
+    }
     var inputCode by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        HandoffSync.loadDevices(persistence.string("handoff_devices_json"))
+    }
 
     DesktopSettingsPageFrame {
         Column(
@@ -349,23 +366,49 @@ internal fun DesktopHandoffDialog(onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = if (isKo) "이어듣기 & 설정 동기화 (Handoff)" else "Handoff & Settings Sync",
+                text = if (isKo) "이어듣기 & 멀티 디바이스 동기화 (Handoff)" else "Multi-Device Handoff & Sync",
                 style = MaterialTheme.typography.headlineSmall,
             )
             Text(
                 text = if (isKo) {
-                    "iPhone·Android·PC 간에 현재 재생 곡과 가사/재생 설정을 동기화 코드로 주고받을 수 있습니다."
+                    "노트북·데스크톱 PC·핸드폰 등 여러 기기를 등록하고, 동기화 코드로 재생 곡과 설정을 자유롭게 주고받으세요."
                 } else {
-                    "Transfer your current playback and lyrics/player settings across iOS, Android, and Desktop using a Handoff sync code."
+                    "Register multiple devices (laptop, desktop PC, phone) and sync playback & settings across them."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = deviceName,
+                    onValueChange = {
+                        deviceName = it
+                        persistence.saveString("handoff_device_name", it)
+                    },
+                    label = { Text(if (isKo) "내 기기 이름" else "This device name") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = {
+                        deviceType = if (deviceType == "desktop") "laptop" else "desktop"
+                        persistence.saveString("handoff_device_type", deviceType)
+                    },
+                ) {
+                    Text(
+                        when (deviceType) {
+                            "laptop" -> if (isKo) "유형: 노트북" else "Type: Laptop"
+                            else -> if (isKo) "유형: 컴퓨터" else "Type: Desktop"
+                        },
+                    )
+                }
+            }
             Button(
                 onClick = {
                     val info = DesktopMiniMode.nowPlaying.value
                     val snap = HandoffSync.Snapshot(
-                        deviceName = "Manychord Desktop",
+                        deviceName = deviceName.ifBlank { "Manychord PC" },
+                        deviceType = deviceType,
                         playback = if (info.title.isNotBlank()) {
                             HandoffSync.PlaybackState(
                                 title = info.title,
@@ -377,20 +420,73 @@ internal fun DesktopHandoffDialog(onDismiss: () -> Unit) {
                         },
                     )
                     val code = HandoffSync.encode(snap)
+                    HandoffSync.registerFromSnapshot(snap, code)
+                    persistence.saveString("handoff_devices_json", HandoffSync.serializeDevices())
                     clipboard.setText(AnnotatedString(code))
                     status = if (isKo) "동기화 코드를 클립보드에 복사했습니다!" else "Sync code copied to clipboard!"
                 },
             ) {
-                Text(if (isKo) "현재 PC 동기화 코드 복사" else "Copy this PC's sync code")
+                Text(if (isKo) "현재 기기 동기화 코드 복사" else "Copy this device's sync code")
             }
             OutlinedTextField(
                 value = inputCode,
                 onValueChange = { inputCode = it; status = null },
                 label = { Text(if (isKo) "다른 기기의 동기화 코드 붙여넣기" else "Paste sync code from another device") },
-                minLines = 3,
-                maxLines = 5,
+                minLines = 2,
+                maxLines = 4,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (linkedDevices.isNotEmpty()) {
+                Text(
+                    text = if (isKo) "연결된 기기 (${linkedDevices.size})" else "Linked Devices (${linkedDevices.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                linkedDevices.forEach { dev ->
+                    val badge = when (dev.deviceType) {
+                        "laptop" -> if (isKo) "노트북" else "Laptop"
+                        "desktop" -> if (isKo) "컴퓨터" else "Desktop"
+                        "phone" -> if (isKo) "핸드폰" else "Phone"
+                        else -> "Device"
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${dev.deviceName} · $badge", style = MaterialTheme.typography.bodyLarge)
+                            if (dev.lastTrackTitle.isNotBlank()) {
+                                Text(
+                                    "${dev.lastTrackTitle} — ${dev.lastTrackArtist}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val snap = HandoffSync.decode(dev.lastCode).getOrNull()
+                                    if (snap != null) {
+                                        HandoffSync.applySettings(snap.settings)
+                                        status = if (isKo) "${dev.deviceName} 설정을 불러왔습니다." else "Synced from ${dev.deviceName}."
+                                    }
+                                },
+                            ) {
+                                Text(if (isKo) "불러오기" else "Sync")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    HandoffSync.removeDevice(dev.deviceId)
+                                    persistence.saveString("handoff_devices_json", HandoffSync.serializeDevices())
+                                },
+                            ) {
+                                Text(if (isKo) "삭제" else "Remove")
+                            }
+                        }
+                    }
+                }
+            }
             status?.let {
                 Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
             }
@@ -400,17 +496,20 @@ internal fun DesktopHandoffDialog(onDismiss: () -> Unit) {
                         val decoded = HandoffSync.decode(inputCode).getOrNull()
                         if (decoded != null) {
                             HandoffSync.applySettings(decoded.settings)
+                            HandoffSync.registerFromSnapshot(decoded, inputCode.trim())
+                            persistence.saveString("handoff_devices_json", HandoffSync.serializeDevices())
                             status = if (isKo) {
-                                "동기화 완료 (${decoded.deviceName})"
+                                "기기 연결 및 동기화 완료 (${decoded.deviceName})"
                             } else {
-                                "Synced from ${decoded.deviceName}"
+                                "Linked & synced from ${decoded.deviceName}"
                             }
+                            inputCode = ""
                         } else {
                             status = if (isKo) "유효하지 않은 동기화 코드입니다." else "Invalid sync code."
                         }
                     },
                 ) {
-                    Text(if (isKo) "동기화 적용" else "Apply Sync")
+                    Text(if (isKo) "기기 연결 및 적용" else "Link & Apply")
                 }
                 OutlinedButton(onClick = onDismiss) {
                     Text(if (isKo) "닫기" else "Close")

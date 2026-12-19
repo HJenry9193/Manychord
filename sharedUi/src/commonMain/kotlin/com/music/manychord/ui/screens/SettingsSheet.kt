@@ -93,6 +93,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1545,6 +1546,8 @@ fun SettingsScreen(
             }
             if (showHandoffDialog) {
                 val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                val linkedDevices by com.music.manychord.data.sync.HandoffSync.devices.collectAsState()
+                var deviceName by remember { mutableStateOf(if (isKoHandoff) "내 핸드폰" else "My Phone") }
                 var inputCode by remember { mutableStateOf("") }
                 var handoffStatus by remember { mutableStateOf<String?>(null) }
                 AlertDialog(
@@ -1554,16 +1557,27 @@ fun SettingsScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 text = if (isKoHandoff) {
-                                    "현재 기기의 설정을 코드로 복사하거나, 다른 기기에서 복사한 코드를 붙여넣어 바로 동기화하세요."
+                                    "노트북·컴퓨터·핸드폰 등 여러 기기를 등록하고 동기화 코드로 설정과 이어듣기를 주고받으세요."
                                 } else {
-                                    "Copy this device's sync code, or paste a code from another device to apply its settings."
+                                    "Link multiple devices (laptop, desktop PC, phone) and transfer settings & playback with a sync code."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                             )
+                            OutlinedTextField(
+                                value = deviceName,
+                                onValueChange = { deviceName = it },
+                                label = { Text(if (isKoHandoff) "내 기기 이름" else "This device name") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                             TextButton(
                                 onClick = {
-                                    val snap = com.music.manychord.data.sync.HandoffSync.Snapshot()
+                                    val snap = com.music.manychord.data.sync.HandoffSync.Snapshot(
+                                        deviceName = deviceName.ifBlank { "Manychord Phone" },
+                                        deviceType = "phone",
+                                    )
                                     val code = com.music.manychord.data.sync.HandoffSync.encode(snap)
+                                    com.music.manychord.data.sync.HandoffSync.registerFromSnapshot(snap, code)
                                     clipboard.setText(androidx.compose.ui.text.AnnotatedString(code))
                                     handoffStatus = if (isKoHandoff) "동기화 코드를 클립보드에 복사했습니다" else "Sync code copied to clipboard"
                                 },
@@ -1577,6 +1591,52 @@ fun SettingsScreen(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            if (linkedDevices.isNotEmpty()) {
+                                Text(
+                                    text = if (isKoHandoff) "연결된 기기 (${linkedDevices.size})" else "Linked devices (${linkedDevices.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                linkedDevices.take(5).forEach { dev ->
+                                    val badge = when (dev.deviceType) {
+                                        "laptop" -> if (isKoHandoff) "노트북" else "Laptop"
+                                        "desktop" -> if (isKoHandoff) "컴퓨터" else "Desktop"
+                                        "phone" -> if (isKoHandoff) "핸드폰" else "Phone"
+                                        else -> "Device"
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("${dev.deviceName} ($badge)", style = MaterialTheme.typography.bodyMedium)
+                                            if (dev.lastTrackTitle.isNotBlank()) {
+                                                Text(
+                                                    "${dev.lastTrackTitle} · ${dev.lastTrackArtist}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                val snap = com.music.manychord.data.sync.HandoffSync.decode(dev.lastCode).getOrNull()
+                                                if (snap != null) {
+                                                    com.music.manychord.data.sync.HandoffSync.applySettings(snap.settings)
+                                                    handoffStatus = if (isKoHandoff) "${dev.deviceName} 설정을 불러왔습니다" else "Synced from ${dev.deviceName}"
+                                                }
+                                            },
+                                        ) {
+                                            Text(if (isKoHandoff) "불러오기" else "Sync")
+                                        }
+                                        TextButton(
+                                            onClick = { com.music.manychord.data.sync.HandoffSync.removeDevice(dev.deviceId) },
+                                        ) {
+                                            Text(if (isKoHandoff) "삭제" else "Remove")
+                                        }
+                                    }
+                                }
+                            }
                             handoffStatus?.let { msg ->
                                 Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                             }
@@ -1588,13 +1648,15 @@ fun SettingsScreen(
                                 val decoded = com.music.manychord.data.sync.HandoffSync.decode(inputCode).getOrNull()
                                 if (decoded != null) {
                                     com.music.manychord.data.sync.HandoffSync.applySettings(decoded.settings)
-                                    handoffStatus = if (isKoHandoff) "설정을 동기화했습니다!" else "Settings synced!"
+                                    com.music.manychord.data.sync.HandoffSync.registerFromSnapshot(decoded, inputCode.trim())
+                                    handoffStatus = if (isKoHandoff) "${decoded.deviceName} 기기를 연결하고 동기화했습니다!" else "Linked & synced ${decoded.deviceName}!"
+                                    inputCode = ""
                                 } else {
                                     handoffStatus = if (isKoHandoff) "유효하지 않은 동기화 코드입니다" else "Invalid sync code"
                                 }
                             },
                         ) {
-                            Text(if (isKoHandoff) "적용" else "Apply")
+                            Text(if (isKoHandoff) "연결 및 적용" else "Link & Apply")
                         }
                     },
                     dismissButton = {

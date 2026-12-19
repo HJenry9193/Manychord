@@ -3,6 +3,9 @@ package com.music.manychord.data.sync
 import com.music.manychord.data.lyrics.LyricsSource
 import com.music.manychord.data.settings.AppSettings
 import com.music.manychord.platform.currentTimeMillis
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -10,11 +13,12 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
 /**
- * Cross-platform Handoff & Settings Sync (iOS ↔ Android ↔ Desktop).
+ * Multi-device Cross-platform Handoff & Settings Sync (Phone ↔ Laptop ↔ Desktop PC).
  *
- * Encodes the active track, playback position, queue video IDs, and key player/lyrics
- * preferences into a compact `manychord://handoff/<base64url>` code that any device
- * can paste or open to resume playback at the exact position with identical settings.
+ * Encodes the active track, playback position, queue video IDs, device identity, and key
+ * player/lyrics preferences into a compact `manychord://handoff/<base64url>` code that any
+ * device can paste or open. Importing a code automatically registers or updates that remote
+ * device in the linked-devices roster so users can manage and resume across multiple devices.
  */
 object HandoffSync {
     const val SCHEME_PREFIX = "manychord://handoff/"
@@ -52,12 +56,69 @@ object HandoffSync {
 
     @Serializable
     data class Snapshot(
-        val version: Int = 1,
+        val version: Int = 2,
+        val deviceId: String = "",
         val deviceName: String = "Manychord",
+        /** One of: "phone", "laptop", "desktop", "tablet", "other". */
+        val deviceType: String = "other",
         val updatedAtMs: Long = currentTimeMillis(),
         val playback: PlaybackState? = null,
         val settings: SettingsState = captureSettings(),
     )
+
+    @Serializable
+    data class DeviceEntry(
+        val deviceId: String,
+        val deviceName: String,
+        val deviceType: String = "other",
+        val lastSeenMs: Long = currentTimeMillis(),
+        val lastTrackTitle: String = "",
+        val lastTrackArtist: String = "",
+        val lastPositionMs: Long = 0L,
+        val lastCode: String = "",
+    )
+
+    private val _devices = MutableStateFlow<List<DeviceEntry>>(emptyList())
+    val devices: StateFlow<List<DeviceEntry>> = _devices.asStateFlow()
+
+    fun registerFromSnapshot(snapshot: Snapshot, code: String = encode(snapshot)): DeviceEntry {
+        val resolvedId = snapshot.deviceId.ifBlank {
+            "${snapshot.deviceType}:${snapshot.deviceName.trim().lowercase()}"
+        }
+        val entry = DeviceEntry(
+            deviceId = resolvedId,
+            deviceName = snapshot.deviceName.ifBlank { "Manychord" },
+            deviceType = snapshot.deviceType.ifBlank { "other" },
+            lastSeenMs = snapshot.updatedAtMs,
+            lastTrackTitle = snapshot.playback?.title.orEmpty(),
+            lastTrackArtist = snapshot.playback?.artist.orEmpty(),
+            lastPositionMs = snapshot.playback?.positionMs ?: 0L,
+            lastCode = code,
+        )
+        val updated = (_devices.value.filterNot { it.deviceId == resolvedId } + entry)
+            .sortedByDescending { it.lastSeenMs }
+            .take(12)
+        _devices.value = updated
+        return entry
+    }
+
+    fun removeDevice(deviceId: String) {
+        _devices.value = _devices.value.filterNot { it.deviceId == deviceId }
+    }
+
+    fun clearDevices() {
+        _devices.value = emptyList()
+    }
+
+    fun serializeDevices(): String = json.encodeToString(_devices.value)
+
+    fun loadDevices(raw: String?) {
+        if (raw.isNullOrBlank()) return
+        runCatching {
+            val parsed = json.decodeFromString<List<DeviceEntry>>(raw)
+            _devices.value = parsed.sortedByDescending { it.lastSeenMs }.take(12)
+        }
+    }
 
     fun captureSettings(): SettingsState = SettingsState(
         lyricsSources = AppSettings.lyricsSources.value.map { it.name },
