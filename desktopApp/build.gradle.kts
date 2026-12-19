@@ -487,8 +487,70 @@ val prepareVosk by tasks.registering {
     }
 }
 
+val wireguardNativeDir = layout.buildDirectory.dir("native-wireguard/$targetOs")
+
+fun findGoBinary(): File? {
+    val exe = if (hostIsWindows) "go.exe" else "go"
+    val fromPath = System.getenv("PATH").orEmpty().split(File.pathSeparator)
+        .filter(String::isNotBlank)
+        .map { File(it, exe) }
+    val extras = listOf(
+        "/opt/homebrew/bin/go",
+        "/usr/local/go/bin/go",
+        "/usr/local/bin/go",
+        "C:\\Program Files\\Go\\bin\\go.exe",
+    ).map(::File)
+    return (fromPath + extras).firstOrNull { it.isFile && it.canExecute() }
+}
+
+val buildWireGuardNative by tasks.registering {
+    val outputDir = wireguardNativeDir.get().asFile
+    val source = rootProject.file("WireGuard")
+    inputs.files(fileTree(source) { include("*.go", "go.mod", "go.sum") })
+    inputs.property("target", "$targetOs-$isArm64")
+    outputs.dir(outputDir)
+    onlyIf {
+        source.isDirectory && findGoBinary() != null
+    }
+    doLast {
+        val go = findGoBinary() ?: return@doLast
+        outputDir.mkdirs()
+        val outName = when (targetOs) {
+            "macos" -> "libytmuwg.dylib"
+            "windows" -> "ytmuwg.dll"
+            else -> "libytmuwg.so"
+        }
+        val goos = when (targetOs) {
+            "macos" -> "darwin"
+            "windows" -> "windows"
+            else -> "linux"
+        }
+        val goarch = if (isArm64) "arm64" else "amd64"
+        val res = providers.exec {
+            workingDir = source
+            isIgnoreExitValue = true
+            environment("CGO_ENABLED", "1")
+            environment("GOOS", goos)
+            environment("GOARCH", goarch)
+            commandLine(
+                go.absolutePath, "build", "-trimpath", "-buildvcs=false",
+                "-ldflags=-s -w", "-buildmode=c-shared",
+                "-o", File(outputDir, outName).absolutePath, ".",
+            )
+        }.result.get()
+        if (res.exitValue != 0) {
+            logger.warn("buildWireGuardNative skipped (go build exited ${res.exitValue})")
+        }
+        File(outputDir, outName.substringBeforeLast('.') + ".h").delete()
+    }
+}
+
 tasks.named<ProcessResources>("processResources") {
-    dependsOn(buildAnalysisNative, buildWindowNative, buildSpeechNative, prepareVosk)
+    dependsOn(buildAnalysisNative, buildWindowNative, buildSpeechNative, buildWireGuardNative, prepareVosk)
+    from(wireguardNativeDir) {
+        include("*.dylib", "*.so", "*.dll")
+        into("native")
+    }
     from(speechNativeDir) {
         include("*.dylib", "laya_speech.dll")
         into("native")

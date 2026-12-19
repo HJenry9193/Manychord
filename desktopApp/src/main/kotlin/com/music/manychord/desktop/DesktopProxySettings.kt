@@ -69,6 +69,16 @@ internal object DesktopProxyStore {
 
     fun applyAtStartup() {
         val cfg = load()
+        if (cfg.kind == AppProxyKind.WIREGUARD_LOCAL && cfg.wireGuardConfig.isNotBlank() && DesktopWireGuard.supported) {
+            val started = DesktopWireGuard.startBlocking(cfg.wireGuardConfig).getOrNull()
+            if (started != null) {
+                Http.configureAtStartup(
+                    AppProxyRoute(AppProxyKind.WIREGUARD_LOCAL, "127.0.0.1", started.port),
+                    Credentials.basic(started.user, started.pass),
+                )
+                return
+            }
+        }
         val route = when (cfg.kind) {
             AppProxyKind.DIRECT -> AppProxyRoute.DIRECT
             AppProxyKind.HTTP, AppProxyKind.HTTPS, AppProxyKind.SOCKS5, AppProxyKind.WIREGUARD_LOCAL ->
