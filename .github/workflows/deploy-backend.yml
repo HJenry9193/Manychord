@@ -37,7 +37,6 @@ jobs:
           go test ./...
 
       - name: Deploy over SSH
-        if: ${{ secrets.DEPLOY_SSH_KEY != '' && vars.DEPLOY_HOST != '' }}
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           HOST: ${{ vars.DEPLOY_HOST }}
@@ -45,7 +44,10 @@ jobs:
           BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          : "${DEPLOY_KEY:?set the DEPLOY_SSH_KEY secret}"
+          if [ -z "$DEPLOY_KEY" ] || [ -z "$HOST" ]; then
+            echo "Skipping SSH deploy: DEPLOY_SSH_KEY or DEPLOY_HOST is not configured."
+            exit 0
+          fi
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
           # Host key is learnt here, not pinned: every run trusts whatever answers
@@ -62,12 +64,14 @@ jobs:
               "$USER_NAME@$HOST" "sudo /usr/local/sbin/laya-deploy $BRANCH"
 
       - name: Health check
-        if: ${{ secrets.DEPLOY_SSH_KEY != '' && vars.DEPLOY_HOST != '' && vars.LISTEN_TOGETHER_HEALTH_URL != '' }}
         env:
           URL: ${{ vars.LISTEN_TOGETHER_HEALTH_URL }}
         run: |
           set -euo pipefail
-          : "${URL:?set the LISTEN_TOGETHER_HEALTH_URL variable, e.g. https://<domain>/healthz}"
+          if [ -z "$URL" ]; then
+            echo "Skipping health check: LISTEN_TOGETHER_HEALTH_URL is not configured."
+            exit 0
+          fi
           for i in 1 2 3 4 5 6 7 8 9 10; do
             if curl -fsS -m 10 "$URL" | grep -q '"ok":true'; then echo "healthy"; exit 0; fi
             echo "attempt $i: not healthy yet"; sleep 10
