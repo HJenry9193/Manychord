@@ -59,7 +59,18 @@ internal fun DesktopVpnDialog(onDismiss: () -> Unit) {
             report(vpnText("설정 파일이 너무 큽니다.", "That file is too large."), true)
             return
         }
-        val text = runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+        val rawBytes = runCatching { file.readBytes() }.getOrNull()
+        val text = rawBytes?.let { bytes ->
+            when {
+                bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() ->
+                    String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+                bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() ->
+                    String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+                bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() ->
+                    String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+                else -> String(bytes, Charsets.UTF_8)
+            }
+        }
         if (text == null) {
             report(vpnText("파일을 읽지 못했습니다.", "The file could not be read."), true)
             return

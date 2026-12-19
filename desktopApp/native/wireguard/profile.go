@@ -76,11 +76,30 @@ func splitList(value string) []string {
 }
 
 func decodeKey(value string) (string, error) {
-	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(value))
-	if err != nil || len(b) != 32 {
-		return "", errKey
+	cleaned := strings.TrimSpace(value)
+	cleaned = strings.Trim(cleaned, "\"'")
+	cleaned = strings.Map(func(r rune) rune {
+		if r == ' ' || r == '\t' || r == '\r' || r == '\n' || r == '\ufeff' || r == '\u200b' || r == 0 {
+			return -1
+		}
+		return r
+	}, cleaned)
+	// Support 64-char hex keys as well as standard/unpadded Base64 keys.
+	if len(cleaned) == 64 {
+		if b, err := hex.DecodeString(cleaned); err == nil && len(b) == 32 {
+			return hex.EncodeToString(b), nil
+		}
 	}
-	return hex.EncodeToString(b), nil
+	if b, err := base64.StdEncoding.DecodeString(cleaned); err == nil && len(b) == 32 {
+		return hex.EncodeToString(b), nil
+	}
+	if b, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(cleaned, "=")); err == nil && len(b) == 32 {
+		return hex.EncodeToString(b), nil
+	}
+	if b, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(cleaned, "=")); err == nil && len(b) == 32 {
+		return hex.EncodeToString(b), nil
+	}
+	return "", errKey
 }
 
 // ParseProfile validates a standard WireGuard configuration.
@@ -101,7 +120,10 @@ func ParseProfile(text string) (*Profile, error) {
 		if i := strings.IndexByte(line, '#'); i >= 0 {
 			line = strings.TrimSpace(line[:i])
 		}
-		if line == "" || strings.HasPrefix(line, ";") {
+		if i := strings.IndexByte(line, ';'); i >= 0 {
+			line = strings.TrimSpace(line[:i])
+		}
+		if line == "" {
 			continue
 		}
 		if strings.HasPrefix(line, "[") {
@@ -145,14 +167,15 @@ func ParseProfile(text string) (*Profile, error) {
 
 	var err error
 	if p.privateKeyHex, err = decodeKey(fields["[interface]privatekey"]); err != nil {
-		return nil, err
+		return nil, errors.New("invalid WireGuard PrivateKey")
 	}
 	if p.publicKeyHex, err = decodeKey(fields["[peer]publickey"]); err != nil {
-		return nil, err
+		return nil, errors.New("invalid WireGuard PublicKey")
 	}
-	if v := fields["[peer]presharedkey"]; v != "" {
+	if v := strings.TrimSpace(fields["[peer]presharedkey"]); v != "" &&
+		!strings.EqualFold(v, "none") && !strings.EqualFold(v, "null") && v != "-" {
 		if p.pskHex, err = decodeKey(v); err != nil {
-			return nil, err
+			return nil, errors.New("invalid WireGuard PresharedKey")
 		}
 		p.HasPSK = true
 	}
