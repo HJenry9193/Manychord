@@ -79,6 +79,7 @@ internal object DesktopVpn {
     fun clearProfile() {
         persistence.saveString(KEY_PROFILE, "")
         enabled = false
+        DesktopLoginProxy.deactivate()
     }
 
     fun problemWith(text: String): String? {
@@ -206,8 +207,8 @@ internal object DesktopVpn {
             },
             onFailure = { error ->
                 appWideError = error.message
-                DesktopLoginProxy.activate(UNREACHABLE_PORT)
-                runCatching { DesktopTrackLog.log("vpn: the tunnel could not start (${error.message}); traffic is blocked") }
+                DesktopLoginProxy.deactivate()
+                runCatching { DesktopTrackLog.log("vpn: the tunnel could not start (${error.message}); falling back to direct connection") }
             },
         )
     }

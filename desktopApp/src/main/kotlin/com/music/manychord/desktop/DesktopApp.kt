@@ -4411,7 +4411,6 @@ fun LayaDesktopApp() {
                                     },
                                     onOpenIntegrations = { overlays.settingsPage = DesktopSettingsPage.INTEGRATIONS },
                                     onOpenProxy = { overlays.settingsPage = DesktopSettingsPage.PROXY },
-                                    onOpenMiniPlayer = { overlays.settingsPage = DesktopSettingsPage.MINI_PLAYER },
                                     onOpenHandoff = { overlays.settingsPage = DesktopSettingsPage.HANDOFF },
                                     onOpenLicenses = { overlays.settingsPage = DesktopSettingsPage.LICENSES },
                                 )
@@ -4458,7 +4457,6 @@ fun LayaDesktopApp() {
                                     onDismiss = ::goBack,
                                 )
                                 DesktopSettingsPage.PROXY -> DesktopVpnDialog(onDismiss = ::goBack)
-                                DesktopSettingsPage.MINI_PLAYER -> DesktopMiniAndShortcutsDialog(onDismiss = ::goBack)
                                 DesktopSettingsPage.HANDOFF -> DesktopHandoffDialog(onDismiss = ::goBack)
                                 DesktopSettingsPage.LICENSES -> DesktopLicensesPage(onDismiss = ::goBack)
                             }
@@ -6433,7 +6431,6 @@ private fun DesktopSettingsScreen(
     onTestSource: (DesktopSourceConfig) -> Unit,
     onOpenIntegrations: () -> Unit,
     onOpenProxy: () -> Unit,
-    onOpenMiniPlayer: () -> Unit,
     onOpenHandoff: () -> Unit,
     onOpenLicenses: () -> Unit,
 ) {
@@ -7259,12 +7256,6 @@ private fun DesktopSettingsScreen(
                         if (isKo) "WireGuard / 프록시" else "WireGuard / Proxy",
                         DesktopProxyStore.summary(),
                         onClick = onOpenProxy,
-                    )
-                    SettingsRow(
-                        Icons.Rounded.PictureInPictureAlt,
-                        if (isKo) "미니 플레이어(항상 위) & 단축키" else "Always-on-Top Mini Player & Shortcuts",
-                        if (isKo) "항상 위 플로팅 플레이어, 실시간 가사 오버레이 및 단축키" else "Floating mini player & custom media shortcuts",
-                        onClick = onOpenMiniPlayer,
                     )
                     SettingsRow(
                         Icons.Rounded.Share,
