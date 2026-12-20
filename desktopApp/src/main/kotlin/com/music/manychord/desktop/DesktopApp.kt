@@ -2825,36 +2825,47 @@ fun LayaDesktopApp() {
         homeLoadingMore = false
         homeRecentsLoading = signedIn
         scope.launch {
-            launch {
-                DesktopSearchClient.home().fold(
-                    onSuccess = { feed ->
-                        if (generation != homeGeneration) return@fold
-                        homeContinuation = feed.continuation
-                        publishHomeShelves(feed.shelves)
-                    },
-                    onFailure = {
-                        if (generation == homeGeneration && homeState !is UiState.Success) {
-                            homeState = UiState.Error(it.message ?: "Could not load Home")
-                        }
-                    },
-                )
-            }
-            if (signedIn) {
+            var firstFailure: Throwable? = null
+            coroutineScope {
                 launch {
-                    YtMusicRepository.homeRecentlyPlayed()
-                        .onSuccess { shelf ->
-                            if (generation != homeGeneration) return@onSuccess
-                            homeRecentsLoading = false
-                            shelf?.let { publishHomeShelves(listOf(it), prepend = true) }
+                    DesktopSearchClient.home().fold(
+                        onSuccess = { feed ->
+                            if (generation != homeGeneration) return@fold
+                            homeContinuation = feed.continuation
+                            publishHomeShelves(feed.shelves)
+                        },
+                        onFailure = {
+                            if (firstFailure == null) firstFailure = it
+                        },
+                    )
+                }
+                if (signedIn) {
+                    launch {
+                        YtMusicRepository.homeRecentlyPlayed()
+                            .onSuccess { shelf ->
+                                if (generation != homeGeneration) return@onSuccess
+                                homeRecentsLoading = false
+                                shelf?.let { publishHomeShelves(listOf(it), prepend = true) }
+                            }
+                            .onFailure { if (generation == homeGeneration) homeRecentsLoading = false }
+                    }
+                }
+                DesktopSearchClient.HOME_SUPPLEMENT_BROWSE_IDS.forEach { browseId ->
+                    launch {
+                        DesktopSearchClient.homeSupplement(browseId).onSuccess { shelves ->
+                            if (generation == homeGeneration) publishHomeShelves(shelves)
+                        }.onFailure {
+                            if (firstFailure == null) firstFailure = it
                         }
-                        .onFailure { if (generation == homeGeneration) homeRecentsLoading = false }
+                    }
                 }
             }
-            DesktopSearchClient.HOME_SUPPLEMENT_BROWSE_IDS.forEach { browseId ->
-                launch {
-                    DesktopSearchClient.homeSupplement(browseId).onSuccess { shelves ->
-                        if (generation == homeGeneration) publishHomeShelves(shelves)
-                    }
+            if (generation == homeGeneration) {
+                homeRecentsLoading = false
+                if (homeState is UiState.Loading) {
+                    homeState = UiState.Error(
+                        firstFailure?.message ?: DesktopStrings["could_not_load_home", "Could not load Home"],
+                    )
                 }
             }
         }
@@ -2999,7 +3010,29 @@ fun LayaDesktopApp() {
             downloads = onDisk
             persistence.saveDownloads(onDisk)
         }
-        loadHome()
+    }
+
+    // Load Home immediately once the stored YouTube session check settles (immediately when no
+    // account is stored), without waiting on local disk scans or racing an expiring cookie.
+    LaunchedEffect(sessionSettled) {
+        if (sessionSettled && homeIdentity == null) {
+            loadHome()
+        }
+    }
+
+    val vpnRevision by DesktopLoginProxy.revision.collectAsState()
+    var lastVpnRevision by remember { mutableStateOf(vpnRevision) }
+    LaunchedEffect(vpnRevision) {
+        if (vpnRevision != lastVpnRevision) {
+            lastVpnRevision = vpnRevision
+            if (sessionSettled) {
+                loadHome()
+                exploreState = UiState.Loading
+                if (destination == DesktopDestination.EXPLORE) {
+                    exploreReloads++
+                }
+            }
+        }
     }
 
     val appLanguage by DesktopStrings.language.collectAsState()

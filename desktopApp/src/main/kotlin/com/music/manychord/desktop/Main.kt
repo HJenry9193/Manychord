@@ -30,6 +30,17 @@ import org.jetbrains.compose.resources.painterResource
 
 fun main() {
     DesktopProxyStore.applyAtStartup()
+    // Wire logging and app-wide WireGuard proxy BEFORE Innertube or InnerTubeXResolver is
+    // touched so every startup warmup, session verification, and Home feed request routes
+    // through the active tunnel from the very first packet.
+    DebugLog.sink = DebugLog.Sink { level, tag, message, error ->
+        DesktopTrackLog.log("$tag/$level: $message" + (error?.let { " (${it.message})" } ?: ""))
+    }
+    TrackLog.echo = { level, tag, message, error ->
+        DesktopTrackLog.log("$tag/$level: $message" + (error?.let { " (${it.message})" } ?: ""))
+    }
+    DesktopLoginProxy.install()
+    DesktopVpn.startAppWideIfEnabled()
     // Before any WebView exists, so the sign-in window can start over with an empty jar.
     DesktopWebCookies.install()
     DesktopLossless.install()
@@ -37,11 +48,6 @@ fun main() {
     // The player is the phone's, from the shared UI module; this is what it reads underneath.
     PlayerPlatform.install(DesktopPlayerHost)
     com.music.manychord.ui.AppUi.install(DesktopAppUiHost)
-    // The data layer both apps share logs through here, and keeps translated
-    // lyrics beside the rest of the desktop's cache.
-    DebugLog.sink = DebugLog.Sink { level, tag, message, error ->
-        DesktopTrackLog.log("$tag/$level: $message" + (error?.let { " (${it.message})" } ?: ""))
-    }
     LyricsTranslation.cacheDir = DesktopMediaCache.directory.toOkioPath()
     // The Spotify library both apps share, on the tokens the web player mints in JavaFX.
     SpotifyLibrary.auth = SpotifyLibrary.Auth {
@@ -51,9 +57,6 @@ fun main() {
     com.music.manychord.data.innertube.Innertube.appLanguage = { DesktopStrings.resolvedTag() }
     // YouTube playback is the phone's StreamResolver over InnerTubeX, with BotGuard PoTokens
     // minted in JavaFX's WebView where the phone uses Android's.
-    TrackLog.echo = { level, tag, message, error ->
-        DesktopTrackLog.log("$tag/$level: $message" + (error?.let { " (${it.message})" } ?: ""))
-    }
     StreamResolver.maxKbps = {
         DesktopStreamClient.ceiling.get() ?: DesktopSourceRegistry.ceiling(null).maxKbps
     }
@@ -65,9 +68,6 @@ fun main() {
             available = { DesktopPoTokenWebView.available },
         ).asTokenProvider(),
     )
-    // Install switchable JVM ProxySelector and start app-wide WireGuard VPN if enabled.
-    DesktopLoginProxy.install()
-    DesktopVpn.startAppWideIfEnabled()
     // The public "apps open right now" count; see Presence.
     DesktopPresence.install()
     DesktopHandoff.install()

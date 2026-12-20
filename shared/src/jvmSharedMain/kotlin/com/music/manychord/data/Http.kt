@@ -186,9 +186,36 @@ object Http {
             preparedClient ?: newClient().also { preparedClient = it }
         }
 
+    /** Closes pooled connections so a newly activated/deactivated JVM ProxySelector takes effect immediately. */
+    fun evictConnections() {
+        runCatching { preparedClient?.connectionPool?.evictAll() }
+    }
+
     private fun newClient(): OkHttpClient = OkHttpClient.Builder()
         .apply {
-            if (startupRoute.kind != AppProxyKind.DIRECT) proxy(startupRoute.javaProxy())
+            if (startupRoute.kind != AppProxyKind.DIRECT) {
+                proxy(startupRoute.javaProxy())
+            } else {
+                // Delegate dynamically to ProxySelector.getDefault() on every request rather than
+                // capturing it once at OkHttpClient.Builder.build() time, so DesktopLoginProxy
+                // (WireGuard VPN) routes Innertube/Ktor/playback traffic even if installed or
+                // toggled after Http.client is first accessed.
+                proxySelector(
+                    object : java.net.ProxySelector() {
+                        override fun select(uri: java.net.URI?): List<java.net.Proxy> =
+                            java.net.ProxySelector.getDefault()?.select(uri)
+                                ?: listOf(java.net.Proxy.NO_PROXY)
+
+                        override fun connectFailed(
+                            uri: java.net.URI?,
+                            sa: java.net.SocketAddress?,
+                            ioe: java.io.IOException?,
+                        ) {
+                            java.net.ProxySelector.getDefault()?.connectFailed(uri, sa, ioe)
+                        }
+                    },
+                )
+            }
             if (startupRoute.kind == AppProxyKind.HTTPS) socketFactory(TlsProxySocketFactory(startupRoute.host))
             // WireGuard's loopback listener requires per-process Basic auth.
             // OkHttp answers *proxy* 407 challenges, never sends the credential

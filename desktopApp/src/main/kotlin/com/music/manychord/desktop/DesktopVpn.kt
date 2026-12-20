@@ -248,6 +248,10 @@ internal object DesktopLoginProxy : ProxySelector() {
     @Volatile private var proxy: Proxy? = null
     @Volatile private var original: ProxySelector? = null
 
+    private val _revision = kotlinx.coroutines.flow.MutableStateFlow(0)
+    /** Increments whenever the active WireGuard proxy port changes, so live feeds can refresh over the new route. */
+    val revision: kotlinx.coroutines.flow.StateFlow<Int> = _revision
+
     fun install() {
         val current = ProxySelector.getDefault()
         if (current !== this) original = current
@@ -255,11 +259,22 @@ internal object DesktopLoginProxy : ProxySelector() {
     }
 
     fun activate(port: Int) {
-        proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", port))
+        val next = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", port))
+        val changed = proxy != next
+        proxy = next
+        if (changed) {
+            com.music.manychord.data.Http.evictConnections()
+            _revision.value++
+        }
     }
 
     fun deactivate() {
+        val changed = proxy != null
         proxy = null
+        if (changed) {
+            com.music.manychord.data.Http.evictConnections()
+            _revision.value++
+        }
     }
 
     /** Returns `http://127.0.0.1:<port>` while the local WireGuard CONNECT proxy is active, for FFmpeg's `http_proxy` option. */

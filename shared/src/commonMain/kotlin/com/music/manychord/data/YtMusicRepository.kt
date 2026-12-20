@@ -62,8 +62,99 @@ object YtMusicRepository {
      */
     suspend fun home(): Result<HomeFeed> = call("home") {
         val home = Innertube.browse("FEmusic_home")
-        HomeFeed(InnertubeParser.parseHome(home), InnertubeParser.continuationToken(home))
+        val shelves = InnertubeParser.parseHome(home)
+        val continuation = InnertubeParser.continuationToken(home)
+        if (shelves.isNotEmpty()) {
+            HomeFeed(shelves, continuation)
+        } else {
+            // In regions where guest FEmusic_home returns MUSIC_UNAVAILABLE (e.g. South Korea KR
+            // without YouTube Music Premium or VPN), populate Home from public chart playlists
+            // and playlist/album discovery feeds that remain available anonymously.
+            val fallback = fallbackHomeShelves()
+            Log.d(TAG, "home: primary feed empty; loaded ${fallback.size} fallback shelves")
+            HomeFeed(fallback, null)
+        }
     }
+
+    private suspend fun fallbackHomeShelves(): List<HomeShelf> = coroutineScope {
+        val isKo = Innertube.currentLocaleTag.startsWith("ko", ignoreCase = true)
+        val primaryChartJob = async {
+            val chartId = if (isKo) CHART_KR_TOP_100 else CHART_GLOBAL_TOP_100
+            val title = if (isKo) "한국 인기 차트 Top 100" else "Top 100 Songs"
+            runCatching {
+                val songs = pageOf(Innertube.browse(chartId)).songs.take(24)
+                if (songs.isEmpty()) null else HomeShelf(title, songs.map(::songToShelfItem))
+            }.getOrNull()
+        }
+        val secondaryChartJob = async {
+            if (isKo) {
+                runCatching {
+                    val songs = pageOf(Innertube.browse(CHART_GLOBAL_TOP_100)).songs.take(24)
+                    if (songs.isEmpty()) null else HomeShelf("글로벌 인기 차트 Top 100", songs.map(::songToShelfItem))
+                }.getOrNull()
+            } else {
+                runCatching {
+                    val tracks = InnertubeParser.parseSearchPage(
+                        Innertube.search("Trending hit songs", SearchFilter.ALL.params, anonymous = true),
+                        includeVideos = true,
+                    ).rows.mapNotNull { row ->
+                        when (row) {
+                            is SearchResult.TopTrack -> row.song
+                            is SearchResult.Track -> row.song
+                            else -> null
+                        }
+                    }.distinctBy { it.videoId }.take(20)
+                    if (tracks.isEmpty()) null else HomeShelf("Trending Songs", tracks.map(::songToShelfItem))
+                }.getOrNull()
+            }
+        }
+        val playlistsJob = async {
+            val q = if (isKo) "인기 음악 플레이리스트" else "Featured music playlists"
+            val title = if (isKo) "추천 플레이리스트" else "Featured Playlists"
+            runCatching {
+                val items = InnertubeParser.parseSearchPage(
+                    Innertube.search(q, SearchFilter.PLAYLISTS.params, anonymous = true),
+                ).rows.filterIsInstance<SearchResult.Browse>().map { browseToShelfItem(it.item) }.take(20)
+                if (items.isEmpty()) null else HomeShelf(title, items)
+            }.getOrNull()
+        }
+        val albumsJob = async {
+            val q = if (isKo) "최신 인기 앨범" else "Popular new albums"
+            val title = if (isKo) "최신 인기 앨범" else "Popular Albums"
+            runCatching {
+                val items = InnertubeParser.parseSearchPage(
+                    Innertube.search(q, SearchFilter.ALBUMS.params, anonymous = true),
+                ).rows.filterIsInstance<SearchResult.Browse>().map { browseToShelfItem(it.item) }.take(20)
+                if (items.isEmpty()) null else HomeShelf(title, items)
+            }.getOrNull()
+        }
+        listOfNotNull(
+            primaryChartJob.await(),
+            playlistsJob.await(),
+            albumsJob.await(),
+            secondaryChartJob.await(),
+        )
+    }
+
+    private fun songToShelfItem(song: Song): ShelfItem = ShelfItem(
+        title = song.title,
+        subtitle = song.artist,
+        thumbnailUrl = song.thumbnailUrl,
+        videoId = song.videoId,
+        browseId = null,
+    )
+
+    private fun browseToShelfItem(item: com.music.manychord.data.model.BrowseItem): ShelfItem = ShelfItem(
+        title = item.title,
+        subtitle = item.subtitle,
+        thumbnailUrl = item.thumbnailUrl,
+        videoId = null,
+        browseId = item.browseId,
+    )
+
+    private const val CHART_GLOBAL_TOP_100 = "VLPL4fGSI1pDJn6jXS_Tv_N9B8Z0HTRVJE0m"
+    private const val CHART_KR_TOP_100 = "VLPL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i"
+    private const val FALLBACK_MOOD_PREFIX = "search:"
 
     /** Recently played is rendered independently, at the top of the Play page. */
     suspend fun homeRecentlyPlayed(): Result<HomeShelf?> = call("home:recent") { recentlyPlayed() }
@@ -258,7 +349,68 @@ object YtMusicRepository {
 
     /** The server-defined mood and genre categories used by Explore. */
     suspend fun moodAndGenres(): Result<List<MoodGenreSection>> = call("moods-and-genres") {
-        InnertubeParser.parseMoodAndGenres(Innertube.browse("FEmusic_moods_and_genres"))
+        val parsed = InnertubeParser.parseMoodAndGenres(Innertube.browse("FEmusic_moods_and_genres"))
+        parsed.ifEmpty { fallbackMoodAndGenres() }
+    }
+
+    private fun fallbackMoodAndGenres(): List<MoodGenreSection> {
+        val isKo = Innertube.currentLocaleTag.startsWith("ko", ignoreCase = true)
+        val moods = if (isKo) {
+            listOf(
+                "신나는 음악" to 0xFFFF5252,
+                "편안한 휴식" to 0xFF448AFF,
+                "집중 & 공부" to 0xFF7C4DFF,
+                "운동할 때" to 0xFFFFAB40,
+                "드라이브" to 0xFF18FFFF,
+                "감성 새벽" to 0xFFB388FF,
+            )
+        } else {
+            listOf(
+                "Feel Good" to 0xFFFF5252,
+                "Chill" to 0xFF448AFF,
+                "Focus" to 0xFF7C4DFF,
+                "Workout" to 0xFFFFAB40,
+                "Commute" to 0xFF18FFFF,
+                "Sleep" to 0xFFB388FF,
+            )
+        }
+        val genres = if (isKo) {
+            listOf(
+                "K-Pop" to 0xFFFF4081,
+                "팝 (Pop)" to 0xFF536DFE,
+                "힙합 & 랩" to 0xFFFF6E40,
+                "R&B & 소울" to 0xFFE040FB,
+                "인디 & 어쿠스틱" to 0xFF69F0AE,
+                "록 & 밴드" to 0xFFFF5252,
+                "J-Pop" to 0xFF40C4FF,
+                "재즈 & 클래식" to 0xFFFFD740,
+            )
+        } else {
+            listOf(
+                "Pop" to 0xFFFF4081,
+                "K-Pop" to 0xFF536DFE,
+                "Hip-Hop" to 0xFFFF6E40,
+                "R&B & Soul" to 0xFFE040FB,
+                "Indie" to 0xFF69F0AE,
+                "Rock" to 0xFFFF5252,
+                "J-Pop" to 0xFF40C4FF,
+                "Jazz & Classical" to 0xFFFFD740,
+            )
+        }
+        return listOf(
+            MoodGenreSection(
+                title = if (isKo) "분위기 및 상황" else "Moods & moments",
+                items = moods.map { (label, color) ->
+                    MoodGenre(title = label, browseId = "$FALLBACK_MOOD_PREFIX$label", params = null, stripeColor = color)
+                },
+            ),
+            MoodGenreSection(
+                title = if (isKo) "장르" else "Genres",
+                items = genres.map { (label, color) ->
+                    MoodGenre(title = label, browseId = "$FALLBACK_MOOD_PREFIX$label", params = null, stripeColor = color)
+                },
+            ),
+        )
     }
 
     /**
@@ -270,7 +422,32 @@ object YtMusicRepository {
         val key = "$browseId:${params.orEmpty()}"
         moodGenreShelfCache[key]?.let { return Result.success(it) }
         return call("mood-genre:$browseId") {
-            InnertubeParser.parseHome(Innertube.browse(browseId, params))
+            if (browseId.startsWith(FALLBACK_MOOD_PREFIX)) {
+                val topic = browseId.removePrefix(FALLBACK_MOOD_PREFIX)
+                val isKo = Innertube.currentLocaleTag.startsWith("ko", ignoreCase = true)
+                coroutineScope {
+                    val playlists = async {
+                        InnertubeParser.parseSearchPage(
+                            Innertube.search("$topic playlist", SearchFilter.PLAYLISTS.params, anonymous = true),
+                        ).rows.filterIsInstance<SearchResult.Browse>().map { browseToShelfItem(it.item) }.take(20)
+                    }
+                    val albums = async {
+                        InnertubeParser.parseSearchPage(
+                            Innertube.search(topic, SearchFilter.ALBUMS.params, anonymous = true),
+                        ).rows.filterIsInstance<SearchResult.Browse>().map { browseToShelfItem(it.item) }.take(20)
+                    }
+                    buildList {
+                        playlists.await().takeIf { it.isNotEmpty() }?.let {
+                            add(HomeShelf(if (isKo) "$topic 플레이리스트" else "$topic Playlists", it))
+                        }
+                        albums.await().takeIf { it.isNotEmpty() }?.let {
+                            add(HomeShelf(if (isKo) "$topic 앨범" else "$topic Albums", it))
+                        }
+                    }
+                }
+            } else {
+                InnertubeParser.parseHome(Innertube.browse(browseId, params))
+            }
         }.also { result -> result.getOrNull()?.let { moodGenreShelfCache.getOrPut(key) { it } } }
     }
 
@@ -309,12 +486,23 @@ object YtMusicRepository {
      */
     suspend fun searchPage(query: String, filter: SearchFilter, anonymous: Boolean = true): Result<SearchPage> =
         call("search:${filter.name}") {
-            InnertubeParser.parseSearchPage(
+            val primary = InnertubeParser.parseSearchPage(
                 Innertube.search(query, filter.params, anonymous),
                 includeVideos = filter == SearchFilter.VIDEOS,
-            ).let { page ->
-                SearchPage(page.rows.distinctBy { it.identityKey() }, page.continuation)
+            )
+            val resolved = if (filter == SearchFilter.SONGS && primary.rows.isEmpty()) {
+                // In restricted guest regions (e.g. KR without Premium), the SONGS filter chip
+                // returns 0 rows anonymously while mixed search still returns playable tracks.
+                val mixed = InnertubeParser.parseSearchPage(
+                    Innertube.search(query, SearchFilter.ALL.params, anonymous),
+                    includeVideos = true,
+                )
+                val trackRows = mixed.rows.filter { it is SearchResult.TopTrack || it is SearchResult.Track }
+                InnertubeParser.SearchPage(trackRows, null)
+            } else {
+                primary
             }
+            SearchPage(resolved.rows.distinctBy { it.identityKey() }, resolved.continuation)
         }
 
     /** Fetches the next page of a search only when the result list needs it. */
