@@ -190,6 +190,11 @@ internal fun DesktopHandoffDialog(onDismiss: () -> Unit) {
                         "phone" -> if (isKo) "핸드폰" else "Phone"
                         else -> "Device"
                     }
+                    val playBadge = when {
+                        dev.title.isBlank() -> if (isKo) "대기 중" else "Idle"
+                        dev.isPlaying -> if (isKo) "재생 중" else "Playing"
+                        else -> if (isKo) "일시정지" else "Paused"
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -197,36 +202,21 @@ internal fun DesktopHandoffDialog(onDismiss: () -> Unit) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text("${dev.deviceName} · $badge", style = MaterialTheme.typography.bodyLarge)
-                            if (dev.title.isNotBlank()) {
-                                Text(
-                                    "${dev.title} — ${dev.artist}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        HandoffConnect.sendCommand(dev.deviceId, HandoffConnect.CommandType.PLAY_PAUSE)
-                                        status = if (isKo) "${dev.deviceName}에 재생/일시정지 명령을 보냈습니다." else "Sent Play/Pause to ${dev.deviceName}."
-                                    }
+                            Text(
+                                text = if (dev.title.isNotBlank()) {
+                                    "♪ ${dev.title} — ${dev.artist}"
+                                } else {
+                                    if (isKo) "현재 재생 중인 노래 없음" else "Nothing playing"
                                 },
-                            ) {
-                                Text(if (isKo) "재생/정지" else "Play/Pause")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        HandoffConnect.sendCommand(dev.deviceId, HandoffConnect.CommandType.NEXT)
-                                        status = if (isKo) "${dev.deviceName}에 다음 곡 명령을 보냈습니다." else "Sent Next to ${dev.deviceName}."
-                                    }
-                                },
-                            ) {
-                                Text(if (isKo) "다음 곡" else "Next")
-                            }
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (dev.isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
+                        Text(
+                            text = playBadge,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (dev.isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

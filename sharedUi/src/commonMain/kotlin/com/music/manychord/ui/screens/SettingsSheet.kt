@@ -1622,39 +1622,40 @@ fun SettingsScreen(
                                     text = if (isKoHandoff) "실시간 온라인 기기 (${remoteDevices.size})" else "Online devices (${remoteDevices.size})",
                                     style = MaterialTheme.typography.labelLarge,
                                 )
-                                remoteDevices.take(4).forEach { dev ->
+                                remoteDevices.take(6).forEach { dev ->
+                                    val badge = when (dev.deviceType) {
+                                        "laptop" -> if (isKoHandoff) "노트북" else "Laptop"
+                                        "desktop" -> if (isKoHandoff) "컴퓨터" else "Desktop"
+                                        "phone" -> if (isKoHandoff) "핸드폰" else "Phone"
+                                        else -> "Device"
+                                    }
+                                    val playBadge = when {
+                                        dev.title.isBlank() -> if (isKoHandoff) "대기 중" else "Idle"
+                                        dev.isPlaying -> if (isKoHandoff) "재생 중" else "Playing"
+                                        else -> if (isKoHandoff) "일시정지" else "Paused"
+                                    }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
-                                        Text(dev.deviceName, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                        TextButton(
-                                            onClick = {
-                                                connectScope.launch {
-                                                    com.music.manychord.data.sync.HandoffConnect.sendCommand(
-                                                        dev.deviceId,
-                                                        com.music.manychord.data.sync.HandoffConnect.CommandType.PLAY_PAUSE,
-                                                    )
-                                                    handoffStatus = if (isKoHandoff) "${dev.deviceName}에 재생/정지 전송" else "Sent Play/Pause"
-                                                }
-                                            },
-                                        ) {
-                                            Text(if (isKoHandoff) "재생/정지" else "Play/Pause")
+                                        Column(Modifier.weight(1f)) {
+                                            Text("${dev.deviceName} ($badge)", style = MaterialTheme.typography.bodyMedium)
+                                            Text(
+                                                text = if (dev.title.isNotBlank()) {
+                                                    "♪ ${dev.title} — ${dev.artist}"
+                                                } else {
+                                                    if (isKoHandoff) "현재 재생 중인 노래 없음" else "Nothing playing"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 1,
+                                            )
                                         }
-                                        TextButton(
-                                            onClick = {
-                                                connectScope.launch {
-                                                    com.music.manychord.data.sync.HandoffConnect.sendCommand(
-                                                        dev.deviceId,
-                                                        com.music.manychord.data.sync.HandoffConnect.CommandType.NEXT,
-                                                    )
-                                                    handoffStatus = if (isKoHandoff) "${dev.deviceName}에 다음 곡 전송" else "Sent Next"
-                                                }
-                                            },
-                                        ) {
-                                            Text(if (isKoHandoff) "다음" else "Next")
-                                        }
+                                        Text(
+                                            text = playBadge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (dev.isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
                                     }
                                 }
                             }

@@ -1,5 +1,8 @@
 package com.music.manychord.desktop
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
@@ -41,8 +44,7 @@ object DesktopStrings {
 
     private val english: Map<String, String> by lazy { catalogue("en") }
 
-    @Volatile
-    private var current: Map<String, String> = emptyMap()
+    private var current by mutableStateOf<Map<String, String>>(emptyMap())
 
     private val _language = MutableStateFlow(DesktopPersistence().string(KEY_LANGUAGE))
 

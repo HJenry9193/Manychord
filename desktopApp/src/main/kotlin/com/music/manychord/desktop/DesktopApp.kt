@@ -1948,6 +1948,42 @@ fun LayaDesktopApp() {
     // The music video follows this engine's playhead — see DesktopMusicVideo.
     DesktopMusicVideo.playback = playbackEngine.state
 
+    val handoffOnline by com.music.manychord.data.sync.HandoffConnect.connected.collectAsState()
+    LaunchedEffect(Unit) {
+        val savedId = persistence.string("handoff_account_id")
+        val savedToken = persistence.string("handoff_account_token")
+        if (!com.music.manychord.data.sync.HandoffConnect.connected.value && savedId.isNotBlank() && savedToken.isNotBlank()) {
+            val devName = persistence.string("handoff_device_name").ifBlank {
+                runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrDefault("Manychord PC")
+            }
+            val devType = persistence.string("handoff_device_type").ifBlank { "desktop" }
+            com.music.manychord.data.sync.HandoffConnect.startWithToken(
+                scope = this,
+                accountId = savedId,
+                accountToken = savedToken,
+                deviceName = devName,
+                deviceType = devType,
+            )
+        }
+    }
+    LaunchedEffect(playback.song?.videoId, playback.isPlaying, handoffOnline) {
+        if (!handoffOnline) return@LaunchedEffect
+        val devName = persistence.string("handoff_device_name").ifBlank {
+            runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrDefault("Manychord PC")
+        }
+        val devType = persistence.string("handoff_device_type").ifBlank { "desktop" }
+        val song = playback.song
+        com.music.manychord.data.sync.HandoffConnect.publishState(
+            deviceName = devName,
+            deviceType = devType,
+            videoId = song?.videoId.orEmpty(),
+            title = song?.title.orEmpty(),
+            artist = song?.artist.orEmpty(),
+            positionMs = playback.positionMs,
+            isPlaying = playback.isPlaying,
+        )
+    }
+
     // The audio/video switch, as the phone's: the playing track's other cut — its music video or
     // its audio-only release — looked up as it starts, and swapped in at the playhead. Pairs a
     // switch has already made are remembered, so the way back needs no second lookup. Never in a
