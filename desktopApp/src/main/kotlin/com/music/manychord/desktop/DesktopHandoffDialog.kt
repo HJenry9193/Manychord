@@ -122,19 +122,10 @@ internal fun DesktopHandoffDialog(onDismiss: () -> Unit) {
             }
             Button(
                 onClick = {
-                    val info = DesktopMiniMode.nowPlaying.value
                     val snap = HandoffSync.Snapshot(
                         deviceName = deviceName.ifBlank { "Manychord PC" },
                         deviceType = deviceType,
-                        playback = if (info.title.isNotBlank()) {
-                            HandoffSync.PlaybackState(
-                                title = info.title,
-                                artist = info.artist,
-                                isPlaying = info.isPlaying,
-                            )
-                        } else {
-                            null
-                        },
+                        playback = null,
                     )
                     val code = HandoffSync.encode(snap)
                     HandoffSync.registerFromSnapshot(snap, code)
