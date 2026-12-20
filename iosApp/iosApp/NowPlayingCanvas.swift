@@ -4,6 +4,7 @@ import UIKit
 
 /// Gives MediaPlayer a local clip and a preview of its first frame. The artwork's
 /// request handlers retain the file for as long as the system can ask for it.
+#if compiler(>=6.2)
 @available(iOS 26.0, *)
 enum NowPlayingCanvas {
     private final class Clip {
@@ -103,3 +104,12 @@ enum NowPlayingCanvas {
         FileManager.default.temporaryDirectory.appendingPathComponent("laya-canvas-\(UUID()).mp4")
     }
 }
+#else
+@available(iOS 26.0, *)
+enum NowPlayingCanvas {
+    static var key: String? { nil }
+    static func artwork(from remote: URL, key: String) async throws -> Any {
+        throw URLError(.unsupportedURL)
+    }
+}
+#endif

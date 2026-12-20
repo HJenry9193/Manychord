@@ -117,20 +117,28 @@ internal object DesktopLossless {
         val origin = "http://127.0.0.1:${server.address.port}"
         var challenge = ""
         server.createContext("/") { exchange ->
-            val params = Url("$origin${exchange.requestURI.rawPath}?${exchange.requestURI.rawQuery.orEmpty()}").parameters
-            val (status, html) = when {
-                params["t"] != token -> 404 to "Not found"
-                exchange.requestURI.path == "/grant" -> {
-                    params["grant"]?.takeIf { it.startsWith("gr_") }?.let(grant::complete)
-                    200 to "ok"
+            runCatching {
+                val query = exchange.requestURI.rawQuery.orEmpty()
+                val params = Url("$origin${exchange.requestURI.rawPath}${if (query.isNotEmpty()) "?$query" else ""}").parameters
+                val (status, html) = when {
+                    params["t"] != token -> 404 to "Not found"
+                    exchange.requestURI.path == "/grant" -> {
+                        params["grant"]?.takeIf { it.startsWith("gr_") }?.let(grant::complete)
+                        200 to "ok"
+                    }
+                    else -> 200 to verifyPage(provider.label, challenge, token)
                 }
-                else -> 200 to verifyPage(provider.label, challenge, token)
+                val bytes = html.toByteArray()
+                exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
+                exchange.responseHeaders.add("Cache-Control", "no-store")
+                exchange.sendResponseHeaders(status, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }.onFailure {
+                runCatching {
+                    exchange.sendResponseHeaders(500, -1)
+                    exchange.close()
+                }
             }
-            val bytes = html.toByteArray()
-            exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
-            exchange.responseHeaders.add("Cache-Control", "no-store")
-            exchange.sendResponseHeaders(status, bytes.size.toLong())
-            exchange.responseBody.use { it.write(bytes) }
         }
         server.start()
         try {
@@ -149,11 +157,11 @@ internal object DesktopLossless {
 
     private fun verifyPage(label: String, challenge: String, token: String): String {
         val target = kotlinx.serialization.json.JsonPrimitive(challenge).toString()
-        return """<!doctype html><html><head><meta charset="utf-8"><title>Verify $label · Laya</title>
+        return """<!doctype html><html><head><meta charset="utf-8"><title>Verify $label · Manychord</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#111;color:#eee;font:16px system-ui,sans-serif}
 main{text-align:center;max-width:420px;padding:24px}button{font:inherit;padding:12px 22px;border:0;border-radius:999px;background:#7ee08a;color:#000;cursor:pointer}
 p{color:#aaa}</style></head><body><main><h1>Verify $label</h1>
-<p id="s">A Cloudflare check opens in a small window. Complete it there and Laya finishes by itself.</p>
+<p id="s">A Cloudflare check opens in a small window. Complete it there and Manychord finishes by itself.</p>
 <button id="b">Open the check</button></main><script>
 var s=document.getElementById('s'),b=document.getElementById('b'),done=false;
 function openCheck(){ if(!window.open($target,'zarz','width=520,height=760')){ s.textContent='Your browser blocked the window. Press the button to open it.'; } }
@@ -162,7 +170,7 @@ window.addEventListener('message',function(e){
   if(done||e.origin!=='https://api.zarz.moe'||!e.data||e.data.type!=='zarz_grant')return;
   done=true; b.hidden=true;
   fetch('/grant?t=$token&grant='+encodeURIComponent(e.data.grant)).then(function(){
-    s.textContent='$label is verified. You can close this tab and return to Laya.';
+    s.textContent='$label is verified. You can close this tab and return to Manychord.';
   });
 });
 </script></body></html>"""

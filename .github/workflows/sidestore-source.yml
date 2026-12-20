@@ -5,6 +5,9 @@ on:
   # so this runs once the release is published or edited; draft assets can't be downloaded.
   release:
     types: [published, released, edited]
+  workflow_run:
+    workflows: ["Release", "iOS IPA"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       tag:
@@ -20,6 +23,7 @@ concurrency:
 
 jobs:
   update:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
     - name: Checkout Repository

@@ -95,7 +95,7 @@ targets:
           fi
           # Build LayaKit via Kotlin/Native's static-cache pipeline (CONFIGURATION=Debug -> ~2-5 min instead of ~58 min)
           # while Xcode's own Swift (-O WMO), C++ DSP (-O3), ONNX Runtime, and Go WireGuard (-O2) remain full Release.
-          CONFIGURATION=Debug ./gradlew :sharedUi:embedAndSignAppleFrameworkForXcode --build-cache --no-daemon
+          CONFIGURATION=Debug ./gradlew :sharedUi:embedAndSignAppleFrameworkForXcode --build-cache --no-daemon -Pkotlin.native.cacheKind.iosArm64=static
 
   # The home-screen widgets (Android's four), WidgetKit. iOS 17: interactive buttons start there.
   LayaWidgets:

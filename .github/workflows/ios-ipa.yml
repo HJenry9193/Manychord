@@ -19,7 +19,7 @@ jobs:
     env:
       ANDROID_HOME: /nonexistent
       ANDROID_SDK_ROOT: /nonexistent
-      GRADLE_OPTS: -Dorg.gradle.caching=true -Dorg.gradle.parallel=true
+      GRADLE_OPTS: -Xmx4g -XX:MaxMetaspaceSize=768m -Dorg.gradle.caching=true -Dorg.gradle.parallel=true
       SIGNATURE_API_URL: ${{ secrets.SIGNATURE_API_URL }}
       LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
       LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
