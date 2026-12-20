@@ -50,7 +50,9 @@ object DesktopStrings {
     val language: StateFlow<String> = _language
 
     init {
-        current = catalogue(resolvedTag())
+        val tag = resolvedTag()
+        applyJvmLocale(tag)
+        current = catalogue(tag)
     }
 
     /** Which catalogue is actually in use, after the system default is resolved. */
@@ -91,7 +93,15 @@ object DesktopStrings {
     fun setLanguage(tag: String) {
         DesktopPersistence().saveString(KEY_LANGUAGE, tag)
         _language.value = tag
-        current = catalogue(resolvedTag())
+        val resolved = resolvedTag()
+        applyJvmLocale(resolved)
+        current = catalogue(resolved)
+    }
+
+    private fun applyJvmLocale(tag: String) {
+        if (tag.isNotBlank()) {
+            runCatching { Locale.setDefault(Locale.forLanguageTag(tag)) }
+        }
     }
 
     /** The label shown for the stored choice. */
