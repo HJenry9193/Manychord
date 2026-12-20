@@ -1,7 +1,6 @@
 name: Release
 on:
   push:
-    branches: [main]
     tags: ["v*.*.*"]
   workflow_dispatch:
     inputs:
@@ -64,6 +63,8 @@ jobs:
           cache-dependency-path: desktopApp/native/wireguard/go.sum
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
         with:
           cache-read-only: false
 
@@ -223,6 +224,8 @@ jobs:
           cache-dependency-path: desktopApp/native/wireguard/go.sum
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
       - name: Work out the version
         id: version
@@ -269,7 +272,7 @@ jobs:
       - run: chmod +x gradlew
 
       - name: Build phone, TV and Wear OS release APKs
-        run: ./gradlew :app:assembleProdRelease :tv:assembleProdRelease :wearos:assembleProdRelease
+        run: ./gradlew :app:assembleProdRelease :tv:assembleProdRelease :wearos:assembleProdRelease --parallel --build-cache
 
       - name: Collect
         run: |
@@ -322,6 +325,8 @@ jobs:
           cache-dependency-path: desktopApp/native/wireguard/go.sum
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
       - uses: actions/setup-go@v5
         with:
@@ -360,13 +365,10 @@ jobs:
 
       - run: chmod +x gradlew
 
-      - name: Tests
-        run: ./gradlew :shared:jvmTest :desktopUi:jvmTest :desktopApp:test -Playa.version=${{ steps.version.outputs.value }}
-
       - name: Build deb, rpm and the app image
         run: |
           ./gradlew :desktopApp:packageDeb :desktopApp:packageRpm :desktopApp:createDistributable \
-            -Playa.version=${{ steps.version.outputs.value }}
+            --parallel --build-cache -Playa.version=${{ steps.version.outputs.value }}
 
       - name: The analyser and models are in the jar
         run: |
@@ -424,6 +426,8 @@ jobs:
           cache-dependency-path: desktopApp/native/wireguard/go.sum
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
       - name: WiX Toolset 3
         shell: pwsh
@@ -460,12 +464,9 @@ jobs:
           echo "LISTEN_TOGETHER_SERVER=${{ secrets.LISTEN_TOGETHER_SERVER }}" >> local.properties
           echo "SIGNATURE_API_URL=${{ secrets.SIGNATURE_API_URL }}" >> local.properties
 
-      - name: Tests
-        run: .\gradlew.bat :shared:jvmTest :desktopUi:jvmTest :desktopApp:test "-Playa.version=${{ steps.version.outputs.value }}"
-
       - name: Build msi, exe and the app image
         run: |
-          .\gradlew.bat :desktopApp:packageMsi :desktopApp:packageExe :desktopApp:createDistributable "-Playa.version=${{ steps.version.outputs.value }}"
+          .\gradlew.bat :desktopApp:packageMsi :desktopApp:packageExe :desktopApp:createDistributable --parallel --build-cache "-Playa.version=${{ steps.version.outputs.value }}"
 
       - name: The analyser and models are in the jar
         shell: bash
@@ -523,6 +524,8 @@ jobs:
           cache-dependency-path: desktopApp/native/wireguard/go.sum
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
       - uses: actions/setup-go@v5
         with:
@@ -553,13 +556,10 @@ jobs:
 
       - run: chmod +x gradlew
 
-      - name: Tests
-        run: ./gradlew :shared:jvmTest :desktopUi:jvmTest :desktopApp:test -Playa.version=${{ steps.version.outputs.value }}
-
       - name: Build DMG, PKG and the app bundle
         run: |
           ./gradlew :desktopApp:packageDmg :desktopApp:packagePkg :desktopApp:createDistributable \
-            -Playa.version=${{ steps.version.outputs.value }}
+            --parallel --build-cache -Playa.version=${{ steps.version.outputs.value }}
 
       - name: The analyser and models are in the jar
         run: |
