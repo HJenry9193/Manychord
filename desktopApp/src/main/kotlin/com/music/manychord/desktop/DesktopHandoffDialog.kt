@@ -61,16 +61,16 @@ internal fun DesktopHandoffDialog(onDismiss: () -> Unit) {
     val persistence = remember { DesktopPersistence() }
     val linkedDevices by HandoffSync.devices.collectAsState()
     val connectOnline by HandoffConnect.connected.collectAsState()
+    val signedInAccount by HandoffConnect.accountId.collectAsState()
     val remoteDevices by HandoffConnect.onlineDevices.collectAsState()
     val connectError by HandoffConnect.lastError.collectAsState()
     val scope = rememberCoroutineScope()
-    var roomCode by remember {
+    var accountInput by remember {
         mutableStateOf(
-            HandoffConnect.roomCode.value.ifBlank {
-                persistence.string("handoff_room_code").ifBlank { HandoffConnect.generateRoomCode() }
-            },
+            signedInAccount.ifBlank { persistence.string("handoff_account_id") },
         )
     }
+    var passwordInput by remember { mutableStateOf("") }
     var deviceName by remember {
         mutableStateOf(
             persistence.string("handoff_device_name")
@@ -86,6 +86,17 @@ internal fun DesktopHandoffDialog(onDismiss: () -> Unit) {
 
     LaunchedEffect(Unit) {
         HandoffSync.loadDevices(persistence.string("handoff_devices_json"))
+        val savedId = persistence.string("handoff_account_id")
+        val savedToken = persistence.string("handoff_account_token")
+        if (!HandoffConnect.connected.value && savedId.isNotBlank() && savedToken.isNotBlank()) {
+            HandoffConnect.startWithToken(
+                scope = scope,
+                accountId = savedId,
+                accountToken = savedToken,
+                deviceName = deviceName.ifBlank { "Manychord PC" },
+                deviceType = deviceType,
+            )
+        }
     }
 
     DesktopSettingsPageFrame {
@@ -102,54 +113,66 @@ internal fun DesktopHandoffDialog(onDismiss: () -> Unit) {
             )
             Text(
                 text = if (isKo) {
-                    "다른 Wi-Fi나 모바일 데이터(5G/LTE)에서도 같은 방 코드만 입력하면 Spotify Connect처럼 실시간으로 기기를 연결하고 제어할 수 있습니다."
+                    "같은 Manychord 계정으로 로그인하면 다른 Wi-Fi나 5G에서도 노트북·컴퓨터·핸드폰이 자동으로 연동되어 Spotify Connect처럼 제어할 수 있습니다."
                 } else {
-                    "Enter the same room code on any network (different Wi-Fi or 5G) to connect and control devices in real time like Spotify Connect."
+                    "Sign in with the same Manychord account on your laptop, desktop PC, and phone to auto-link and control them across any network."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!connectOnline) {
                 OutlinedTextField(
-                    value = roomCode,
-                    onValueChange = {
-                        roomCode = it
-                        persistence.saveString("handoff_room_code", it)
-                    },
-                    label = { Text(if (isKo) "연결 방 코드 (6자리)" else "Connect Room Code") },
+                    value = accountInput,
+                    onValueChange = { accountInput = it },
+                    label = { Text(if (isKo) "계정 아이디 또는 이메일" else "Account ID or Email") },
                     singleLine = true,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedButton(
-                    onClick = {
-                        roomCode = HandoffConnect.generateRoomCode()
-                        persistence.saveString("handoff_room_code", roomCode)
-                    },
-                ) {
-                    Text(if (isKo) "새 코드" else "New")
-                }
+                OutlinedTextField(
+                    value = passwordInput,
+                    onValueChange = { passwordInput = it },
+                    label = { Text(if (isKo) "비밀번호 (4자 이상)" else "Password (4+ chars)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Button(
                     onClick = {
-                        if (connectOnline) {
-                            HandoffConnect.stop()
-                        } else {
-                            persistence.saveString("handoff_room_code", roomCode)
-                            HandoffConnect.start(
-                                scope = scope,
-                                roomCode = roomCode,
-                                deviceName = deviceName.ifBlank { "Manychord PC" },
-                                deviceType = deviceType,
-                            )
+                        val token = HandoffConnect.signIn(
+                            scope = scope,
+                            accountId = accountInput,
+                            password = passwordInput,
+                            deviceName = deviceName.ifBlank { "Manychord PC" },
+                            deviceType = deviceType,
+                        )
+                        if (token != null) {
+                            persistence.saveString("handoff_account_id", accountInput.trim())
+                            persistence.saveString("handoff_account_token", token)
+                            passwordInput = ""
                         }
                     },
                 ) {
+                    Text(if (isKo) "계정 로그인 및 기기 연동" else "Sign In & Link Devices")
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        if (connectOnline) {
-                            if (isKo) "연결 끊기" else "Disconnect"
-                        } else {
-                            if (isKo) "실시간 연결" else "Connect Live"
-                        },
+                        text = if (isKo) "로그인됨: ${signedInAccount.ifBlank { accountInput }}" else "Signed in: ${signedInAccount.ifBlank { accountInput }}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
                     )
+                    OutlinedButton(
+                        onClick = {
+                            HandoffConnect.signOut()
+                            persistence.saveString("handoff_account_id", "")
+                            persistence.saveString("handoff_account_token", "")
+                        },
+                    ) {
+                        Text(if (isKo) "로그아웃" else "Sign Out")
+                    }
                 }
             }
             connectError?.let { err ->

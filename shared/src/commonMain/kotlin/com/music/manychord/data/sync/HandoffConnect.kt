@@ -80,6 +80,9 @@ object HandoffConnect {
     private val _roomCode = MutableStateFlow("")
     val roomCode: StateFlow<String> = _roomCode.asStateFlow()
 
+    private val _accountId = MutableStateFlow("")
+    val accountId: StateFlow<String> = _accountId.asStateFlow()
+
     private val _relayBase = MutableStateFlow(DEFAULT_RELAY_BASE)
     val relayBase: StateFlow<String> = _relayBase.asStateFlow()
 
@@ -111,6 +114,51 @@ object HandoffConnect {
         val hex1 = h1.toULong().toString(16).padStart(16, '0')
         val hex2 = h2.toULong().toString(16).padStart(16, '0')
         return "mc-$hex1$hex2"
+    }
+
+    /** Derives a private, irreversible 32-hex-char token from account ID + password. */
+    fun deriveAccountToken(accountId: String, password: String): String {
+        val id = accountId.trim().lowercase()
+        val pw = password.trim()
+        return topicFor("acct:$id:$pw")
+    }
+
+    /** Sign in with a Manychord account (ID/email + password) to auto-link all devices across any network. */
+    fun signIn(
+        scope: CoroutineScope,
+        accountId: String,
+        password: String,
+        deviceName: String,
+        deviceType: String,
+        relayBaseUrl: String = DEFAULT_RELAY_BASE,
+    ): String? {
+        val id = accountId.trim()
+        if (id.length < 3 || password.trim().length < 4) {
+            _lastError.value = "아이디(3자 이상)와 비밀번호(4자 이상)를 입력해 주세요."
+            return null
+        }
+        val token = deriveAccountToken(id, password)
+        startWithToken(scope, id, token, deviceName, deviceType, relayBaseUrl)
+        return token
+    }
+
+    fun startWithToken(
+        scope: CoroutineScope,
+        accountId: String,
+        accountToken: String,
+        deviceName: String,
+        deviceType: String,
+        relayBaseUrl: String = DEFAULT_RELAY_BASE,
+    ) {
+        if (accountToken.isBlank()) return
+        _accountId.value = accountId.trim()
+        start(scope, accountToken, deviceName, deviceType, relayBaseUrl)
+    }
+
+    fun signOut() {
+        stop()
+        _accountId.value = ""
+        _onlineDevices.value = emptyList()
     }
 
     fun start(

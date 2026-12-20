@@ -1548,15 +1548,11 @@ fun SettingsScreen(
                 val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
                 val linkedDevices by com.music.manychord.data.sync.HandoffSync.devices.collectAsState()
                 val connectOnline by com.music.manychord.data.sync.HandoffConnect.connected.collectAsState()
+                val signedInAccount by com.music.manychord.data.sync.HandoffConnect.accountId.collectAsState()
                 val remoteDevices by com.music.manychord.data.sync.HandoffConnect.onlineDevices.collectAsState()
                 val connectScope = rememberCoroutineScope()
-                var roomCode by remember {
-                    mutableStateOf(
-                        com.music.manychord.data.sync.HandoffConnect.roomCode.value.ifBlank {
-                            com.music.manychord.data.sync.HandoffConnect.generateRoomCode()
-                        },
-                    )
-                }
+                var accountInput by remember { mutableStateOf(signedInAccount) }
+                var passwordInput by remember { mutableStateOf("") }
                 var deviceName by remember { mutableStateOf(if (isKoHandoff) "내 핸드폰" else "My Phone") }
                 var inputCode by remember { mutableStateOf("") }
                 var handoffStatus by remember { mutableStateOf<String?>(null) }
@@ -1567,45 +1563,58 @@ fun SettingsScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 text = if (isKoHandoff) {
-                                    "다른 Wi-Fi·5G에서도 같은 방 코드로 실시간 연결(Spotify Connect)하거나 동기화 코드로 설정을 주고받으세요."
+                                    "같은 Manychord 계정으로 로그인하면 다른 Wi-Fi·5G에서도 노트북·컴퓨터·핸드폰이 자동으로 연동됩니다."
                                 } else {
-                                    "Connect live across different Wi-Fi/5G networks with a room code (Spotify Connect style), or use a sync code."
+                                    "Sign in with the same Manychord account to auto-link your phone, laptop, and PC across any network."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                            if (!connectOnline) {
                                 OutlinedTextField(
-                                    value = roomCode,
-                                    onValueChange = { roomCode = it },
-                                    label = { Text(if (isKoHandoff) "방 코드" else "Room code") },
+                                    value = accountInput,
+                                    onValueChange = { accountInput = it },
+                                    label = { Text(if (isKoHandoff) "계정 아이디 / 이메일" else "Account ID / Email") },
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                OutlinedTextField(
+                                    value = passwordInput,
+                                    onValueChange = { passwordInput = it },
+                                    label = { Text(if (isKoHandoff) "비밀번호 (4자 이상)" else "Password (4+ chars)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                                 TextButton(
                                     onClick = {
-                                        if (connectOnline) {
-                                            com.music.manychord.data.sync.HandoffConnect.stop()
-                                        } else {
-                                            com.music.manychord.data.sync.HandoffConnect.start(
-                                                scope = connectScope,
-                                                roomCode = roomCode,
-                                                deviceName = deviceName.ifBlank { "Manychord Phone" },
-                                                deviceType = "phone",
-                                            )
+                                        val token = com.music.manychord.data.sync.HandoffConnect.signIn(
+                                            scope = connectScope,
+                                            accountId = accountInput,
+                                            password = passwordInput,
+                                            deviceName = deviceName.ifBlank { "Manychord Phone" },
+                                            deviceType = "phone",
+                                        )
+                                        if (token != null) {
+                                            passwordInput = ""
+                                            handoffStatus = if (isKoHandoff) "계정 연동 완료!" else "Account linked!"
                                         }
                                     },
                                 ) {
+                                    Text(if (isKoHandoff) "계정 로그인 및 기기 연동" else "Sign In & Link Devices")
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     Text(
-                                        if (connectOnline) {
-                                            if (isKoHandoff) "끊기" else "Stop"
-                                        } else {
-                                            if (isKoHandoff) "실시간 연결" else "Connect"
-                                        },
+                                        text = if (isKoHandoff) "계정: ${signedInAccount.ifBlank { accountInput }}" else "Account: ${signedInAccount.ifBlank { accountInput }}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
                                     )
+                                    TextButton(onClick = { com.music.manychord.data.sync.HandoffConnect.signOut() }) {
+                                        Text(if (isKoHandoff) "로그아웃" else "Sign Out")
+                                    }
                                 }
                             }
                             if (connectOnline && remoteDevices.isNotEmpty()) {
