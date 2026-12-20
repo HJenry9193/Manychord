@@ -46,7 +46,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.rememberWindowState
+import com.music.manychord.data.sync.HandoffConnect
 import com.music.manychord.data.sync.HandoffSync
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,6 +60,17 @@ internal fun DesktopHandoffDialog(onDismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val persistence = remember { DesktopPersistence() }
     val linkedDevices by HandoffSync.devices.collectAsState()
+    val connectOnline by HandoffConnect.connected.collectAsState()
+    val remoteDevices by HandoffConnect.onlineDevices.collectAsState()
+    val connectError by HandoffConnect.lastError.collectAsState()
+    val scope = rememberCoroutineScope()
+    var roomCode by remember {
+        mutableStateOf(
+            HandoffConnect.roomCode.value.ifBlank {
+                persistence.string("handoff_room_code").ifBlank { HandoffConnect.generateRoomCode() }
+            },
+        )
+    }
     var deviceName by remember {
         mutableStateOf(
             persistence.string("handoff_device_name")
@@ -88,13 +102,111 @@ internal fun DesktopHandoffDialog(onDismiss: () -> Unit) {
             )
             Text(
                 text = if (isKo) {
-                    "노트북·데스크톱 PC·핸드폰 등 여러 기기를 등록하고, 동기화 코드로 재생 곡과 설정을 자유롭게 주고받으세요."
+                    "다른 Wi-Fi나 모바일 데이터(5G/LTE)에서도 같은 방 코드만 입력하면 Spotify Connect처럼 실시간으로 기기를 연결하고 제어할 수 있습니다."
                 } else {
-                    "Register multiple devices (laptop, desktop PC, phone) and sync playback & settings across them."
+                    "Enter the same room code on any network (different Wi-Fi or 5G) to connect and control devices in real time like Spotify Connect."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = roomCode,
+                    onValueChange = {
+                        roomCode = it
+                        persistence.saveString("handoff_room_code", it)
+                    },
+                    label = { Text(if (isKo) "연결 방 코드 (6자리)" else "Connect Room Code") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = {
+                        roomCode = HandoffConnect.generateRoomCode()
+                        persistence.saveString("handoff_room_code", roomCode)
+                    },
+                ) {
+                    Text(if (isKo) "새 코드" else "New")
+                }
+                Button(
+                    onClick = {
+                        if (connectOnline) {
+                            HandoffConnect.stop()
+                        } else {
+                            persistence.saveString("handoff_room_code", roomCode)
+                            HandoffConnect.start(
+                                scope = scope,
+                                roomCode = roomCode,
+                                deviceName = deviceName.ifBlank { "Manychord PC" },
+                                deviceType = deviceType,
+                            )
+                        }
+                    },
+                ) {
+                    Text(
+                        if (connectOnline) {
+                            if (isKo) "연결 끊기" else "Disconnect"
+                        } else {
+                            if (isKo) "실시간 연결" else "Connect Live"
+                        },
+                    )
+                }
+            }
+            connectError?.let { err ->
+                Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (connectOnline) {
+                Text(
+                    text = if (isKo) "실시간 온라인 기기 (${remoteDevices.size})" else "Online Devices (${remoteDevices.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                remoteDevices.forEach { dev ->
+                    val badge = when (dev.deviceType) {
+                        "laptop" -> if (isKo) "노트북" else "Laptop"
+                        "desktop" -> if (isKo) "컴퓨터" else "Desktop"
+                        "phone" -> if (isKo) "핸드폰" else "Phone"
+                        else -> "Device"
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${dev.deviceName} · $badge", style = MaterialTheme.typography.bodyLarge)
+                            if (dev.title.isNotBlank()) {
+                                Text(
+                                    "${dev.title} — ${dev.artist}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        HandoffConnect.sendCommand(dev.deviceId, HandoffConnect.CommandType.PLAY_PAUSE)
+                                        status = if (isKo) "${dev.deviceName}에 재생/일시정지 명령을 보냈습니다." else "Sent Play/Pause to ${dev.deviceName}."
+                                    }
+                                },
+                            ) {
+                                Text(if (isKo) "재생/정지" else "Play/Pause")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        HandoffConnect.sendCommand(dev.deviceId, HandoffConnect.CommandType.NEXT)
+                                        status = if (isKo) "${dev.deviceName}에 다음 곡 명령을 보냈습니다." else "Sent Next to ${dev.deviceName}."
+                                    }
+                                },
+                            ) {
+                                Text(if (isKo) "다음 곡" else "Next")
+                            }
+                        }
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = deviceName,

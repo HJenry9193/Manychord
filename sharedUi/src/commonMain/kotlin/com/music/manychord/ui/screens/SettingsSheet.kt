@@ -1547,6 +1547,16 @@ fun SettingsScreen(
             if (showHandoffDialog) {
                 val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
                 val linkedDevices by com.music.manychord.data.sync.HandoffSync.devices.collectAsState()
+                val connectOnline by com.music.manychord.data.sync.HandoffConnect.connected.collectAsState()
+                val remoteDevices by com.music.manychord.data.sync.HandoffConnect.onlineDevices.collectAsState()
+                val connectScope = rememberCoroutineScope()
+                var roomCode by remember {
+                    mutableStateOf(
+                        com.music.manychord.data.sync.HandoffConnect.roomCode.value.ifBlank {
+                            com.music.manychord.data.sync.HandoffConnect.generateRoomCode()
+                        },
+                    )
+                }
                 var deviceName by remember { mutableStateOf(if (isKoHandoff) "내 핸드폰" else "My Phone") }
                 var inputCode by remember { mutableStateOf("") }
                 var handoffStatus by remember { mutableStateOf<String?>(null) }
@@ -1557,12 +1567,88 @@ fun SettingsScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 text = if (isKoHandoff) {
-                                    "노트북·컴퓨터·핸드폰 등 여러 기기를 등록하고 동기화 코드로 설정과 이어듣기를 주고받으세요."
+                                    "다른 Wi-Fi·5G에서도 같은 방 코드로 실시간 연결(Spotify Connect)하거나 동기화 코드로 설정을 주고받으세요."
                                 } else {
-                                    "Link multiple devices (laptop, desktop PC, phone) and transfer settings & playback with a sync code."
+                                    "Connect live across different Wi-Fi/5G networks with a room code (Spotify Connect style), or use a sync code."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedTextField(
+                                    value = roomCode,
+                                    onValueChange = { roomCode = it },
+                                    label = { Text(if (isKoHandoff) "방 코드" else "Room code") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = {
+                                        if (connectOnline) {
+                                            com.music.manychord.data.sync.HandoffConnect.stop()
+                                        } else {
+                                            com.music.manychord.data.sync.HandoffConnect.start(
+                                                scope = connectScope,
+                                                roomCode = roomCode,
+                                                deviceName = deviceName.ifBlank { "Manychord Phone" },
+                                                deviceType = "phone",
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        if (connectOnline) {
+                                            if (isKoHandoff) "끊기" else "Stop"
+                                        } else {
+                                            if (isKoHandoff) "실시간 연결" else "Connect"
+                                        },
+                                    )
+                                }
+                            }
+                            if (connectOnline && remoteDevices.isNotEmpty()) {
+                                Text(
+                                    text = if (isKoHandoff) "실시간 온라인 기기 (${remoteDevices.size})" else "Online devices (${remoteDevices.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                remoteDevices.take(4).forEach { dev ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(dev.deviceName, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                        TextButton(
+                                            onClick = {
+                                                connectScope.launch {
+                                                    com.music.manychord.data.sync.HandoffConnect.sendCommand(
+                                                        dev.deviceId,
+                                                        com.music.manychord.data.sync.HandoffConnect.CommandType.PLAY_PAUSE,
+                                                    )
+                                                    handoffStatus = if (isKoHandoff) "${dev.deviceName}에 재생/정지 전송" else "Sent Play/Pause"
+                                                }
+                                            },
+                                        ) {
+                                            Text(if (isKoHandoff) "재생/정지" else "Play/Pause")
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                connectScope.launch {
+                                                    com.music.manychord.data.sync.HandoffConnect.sendCommand(
+                                                        dev.deviceId,
+                                                        com.music.manychord.data.sync.HandoffConnect.CommandType.NEXT,
+                                                    )
+                                                    handoffStatus = if (isKoHandoff) "${dev.deviceName}에 다음 곡 전송" else "Sent Next"
+                                                }
+                                            },
+                                        ) {
+                                            Text(if (isKoHandoff) "다음" else "Next")
+                                        }
+                                    }
+                                }
+                            }
                             OutlinedTextField(
                                 value = deviceName,
                                 onValueChange = { deviceName = it },
