@@ -20,6 +20,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.34",
+          "buildVersion": "35",
+          "date": "2026-12-20T02:18:33Z",
+          "localizedDescription": "**Full Changelog**: https://github.com/HJenry9193/Manychord/compare/v1.0.30...v1.0.34",
+          "downloadURL": "https://github.com/HJenry9193/Manychord/releases/download/v1.0.34/Manychord-1.0.34-ios.ipa",
+          "size": 100876493,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.30",
           "buildVersion": "31",
           "date": "2026-12-19T13:13:13Z",
