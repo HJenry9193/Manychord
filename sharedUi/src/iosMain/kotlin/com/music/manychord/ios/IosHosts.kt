@@ -141,7 +141,7 @@ internal object IosSettingsHost : SettingsHost {
         }
     @Composable
     override fun versionName() =
-        NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: "1.0.43"
+        NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: "1.0.44"
 }
 
 internal object IosAppUiHost : AppUiHost {

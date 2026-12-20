@@ -10,7 +10,7 @@
           "image-name": "logo.svg",
           "name": "logo",
           "position": {
-            "scale": 1.7,
+            "scale": 1.0,
             "translation-in-points": [
               0,
               0
