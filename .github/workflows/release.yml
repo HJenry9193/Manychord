@@ -39,7 +39,13 @@ jobs:
         id: version
         run: |
           version="${{ inputs.version }}"
-          [ -n "$version" ] || version="${GITHUB_REF_NAME#v}"
+          if [ -z "$version" ]; then
+            if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+              version="${GITHUB_REF_NAME#v}"
+            else
+              version=$(sed -n 's/.*extra\["layaVersionName"\] = "\(.*\)".*/\1/p' build.gradle.kts | head -1)
+            fi
+          fi
           build_num=$(sed -n 's/.*extra\["layaVersionCode"\] = \([0-9]*\).*/\1/p' build.gradle.kts | head -1)
           [ -n "$build_num" ] || build_num="18"
           echo "value=$version" >> "$GITHUB_OUTPUT"
@@ -222,7 +228,13 @@ jobs:
         id: version
         run: |
           version="${{ inputs.version }}"
-          [ -n "$version" ] || version="${GITHUB_REF_NAME#v}"
+          if [ -z "$version" ]; then
+            if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+              version="${GITHUB_REF_NAME#v}"
+            else
+              version=$(sed -n 's/.*extra\["layaVersionName"\] = "\(.*\)".*/\1/p' build.gradle.kts | head -1)
+            fi
+          fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
           echo "Building $version"
 
@@ -320,7 +332,13 @@ jobs:
         id: version
         run: |
           version="${{ inputs.version }}"
-          [ -n "$version" ] || version="${GITHUB_REF_NAME#v}"
+          if [ -z "$version" ]; then
+            if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+              version="${GITHUB_REF_NAME#v}"
+            else
+              version=$(sed -n 's/.*extra\["layaVersionName"\] = "\(.*\)".*/\1/p' build.gradle.kts | head -1)
+            fi
+          fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
           echo "Building $version"
 
@@ -423,7 +441,13 @@ jobs:
         shell: bash
         run: |
           version="${{ inputs.version }}"
-          [ -n "$version" ] || version="${GITHUB_REF_NAME#v}"
+          if [ -z "$version" ]; then
+            if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+              version="${GITHUB_REF_NAME#v}"
+            else
+              version=$(sed -n 's/.*extra\["layaVersionName"\] = "\(.*\)".*/\1/p' build.gradle.kts | head -1)
+            fi
+          fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
           echo "Building $version"
 
@@ -509,7 +533,13 @@ jobs:
         id: version
         run: |
           version="${{ inputs.version }}"
-          [ -n "$version" ] || version="${GITHUB_REF_NAME#v}"
+          if [ -z "$version" ]; then
+            if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+              version="${GITHUB_REF_NAME#v}"
+            else
+              version=$(sed -n 's/.*extra\["layaVersionName"\] = "\(.*\)".*/\1/p' build.gradle.kts | head -1)
+            fi
+          fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
           echo "Building $version"
 
