@@ -65,8 +65,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
-        with:
-          cache-read-only: false
 
       - name: Cache Gradle & Kotlin/Native caches
         uses: actions/cache@v4
