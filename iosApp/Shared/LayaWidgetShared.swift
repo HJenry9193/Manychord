@@ -88,8 +88,10 @@ struct LayaWidgetIntent: AudioPlaybackIntent {
 
     /// iOS 26 deprecated ForegroundContinuableIntent and ignores its throw from a widget button, leaving the
     /// tap dead when no player was running; dynamic foreground is its replacement and keeps the throw working.
+    #if compiler(>=6.2)
     @available(iOS 26.0, *)
     static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    #endif
 
     @Parameter(title: "Command") var command: String
 
