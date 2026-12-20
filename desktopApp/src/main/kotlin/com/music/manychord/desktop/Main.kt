@@ -70,6 +70,7 @@ fun main() {
     DesktopVpn.startAppWideIfEnabled()
     // The public "apps open right now" count; see Presence.
     DesktopPresence.install()
+    DesktopHandoff.install()
     desktopMain()
 }
 

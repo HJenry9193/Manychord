@@ -193,6 +193,12 @@ fun bootstrapIosRuntime(
     ArtistFacts.init(dir.toPath() / ArtistFacts.FILE_NAME)
     watchIosConnection()
     IosParty.install()
+    val isPad = platform.UIKit.UIDevice.currentDevice.userInterfaceIdiom == platform.UIKit.UIUserInterfaceIdiomPad
+    com.music.manychord.data.handoff.HandoffManager.init(
+        backingStore = com.music.manychord.data.handoff.SettingsHandoffStore(NSUserDefaultsSettings(defaults)),
+        defaultDeviceName = platform.UIKit.UIDevice.currentDevice.name.ifBlank { if (isPad) "iPad" else "iPhone" },
+        defaultDeviceType = if (isPad) "tablet" else "phone",
+    )
     com.music.manychord.ui.screens.PartyPlatform.host = IosPartyPlatform
     IosLosslessBackground.startSessions()
     LosslessStore.tidalPlaybackUrl = { manifest ->

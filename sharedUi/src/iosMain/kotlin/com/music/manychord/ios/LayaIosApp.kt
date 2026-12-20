@@ -1752,6 +1752,16 @@ fun LayaIosApp(engine: AudioEngine, onStatusBarLight: (Boolean) -> Unit = {}) {
                                 barHeight = with(density) { it.height.toDp() }
                             },
                     )
+                    com.music.manychord.ui.components.HandoffLiveBanner(
+                        localVideoId = song?.videoId,
+                        isKo = com.music.manychord.data.settings.IosCustomization.language.collectAsState().value
+                            .ifBlank { com.music.manychord.platform.systemLanguageTag() }
+                            .startsWith("ko", ignoreCase = true),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .widthIn(max = 640.dp)
+                            .padding(bottom = barHeight + 6.dp),
+                    )
 
                     AnimatedVisibility(
                         visible = !onboardingComplete,

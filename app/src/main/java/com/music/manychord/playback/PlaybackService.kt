@@ -1870,6 +1870,56 @@ class PlaybackService : MediaLibraryService() {
         // After the player exists and before the session is built: the
         // session's wrapper reports the user's actions to it.
         partySync = PartySync(scope) { player }.also { it.start() }
+
+        // Real-time cross-device Handoff binding (thread-safe cached snapshot + main-thread ExoPlayer control).
+        var cachedHandoffSnap: com.music.manychord.data.handoff.HandoffManager.LocalPlayback? = null
+        fun refreshHandoffSnap() {
+            val exo = player ?: return
+            val item = exo.currentMediaItem
+            val current = item?.toSong()
+            cachedHandoffSnap = com.music.manychord.data.handoff.HandoffManager.LocalPlayback(
+                song = current,
+                positionMs = exo.currentPosition.coerceAtLeast(0L),
+                durationMs = exo.duration.takeIf { it > 0L } ?: 0L,
+                isPlaying = exo.isPlaying,
+            )
+            com.music.manychord.data.handoff.HandoffManager.notifyLocalPlaybackChanged()
+        }
+        exoPlayer.addListener(
+            object : androidx.media3.common.Player.Listener {
+                override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) = refreshHandoffSnap()
+                override fun onIsPlayingChanged(isPlaying: Boolean) = refreshHandoffSnap()
+                override fun onPositionDiscontinuity(
+                    oldPosition: androidx.media3.common.Player.PositionInfo,
+                    newPosition: androidx.media3.common.Player.PositionInfo,
+                    reason: Int,
+                ) = refreshHandoffSnap()
+            },
+        )
+        com.music.manychord.data.handoff.HandoffManager.bindPlayback(
+            snapshotProvider = { cachedHandoffSnap },
+            onResumeHere = { song, startAtMs ->
+                scope.launch(Dispatchers.Default) {
+                    val mediaItem = song.toMediaItem()
+                    withContext(Dispatchers.Main) {
+                        player?.let { exo ->
+                            exo.setMediaItems(listOf(mediaItem), 0, startAtMs.coerceAtLeast(0L))
+                            exo.prepare()
+                            exo.play()
+                        }
+                    }
+                }
+            },
+            onPauseLocal = {
+                scope.launch(Dispatchers.Main) { player?.pause() }
+            },
+        )
+        scope.launch(Dispatchers.Main) {
+            while (isActive) {
+                kotlinx.coroutines.delay(2_000L)
+                refreshHandoffSnap()
+            }
+        }
         // AutoPlay has one shared supplier in a party. The host supplies it
         // while connected; if they disappear, the lowest stable connected member
         // ID takes over. That election is deterministic on every phone, so two

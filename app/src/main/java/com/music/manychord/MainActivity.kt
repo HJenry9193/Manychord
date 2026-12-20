@@ -4101,6 +4101,10 @@ private fun LayaApp(
                         .fillMaxWidth()
                         .onSizeChanged { floatingBarsHeight.intValue = it.height },
                 ) {
+                    com.music.manychord.ui.components.HandoffLiveBanner(
+                        localVideoId = player.song?.videoId,
+                        isKo = java.util.Locale.getDefault().language == "ko",
+                    )
                     QueueActionNoticeHost(queueNotice)
                     // Liquid glass replaces the two stacked bars with the single
                     // component they are stacked to imitate: the now playing
@@ -4145,6 +4149,10 @@ private fun LayaApp(
                         .onSizeChanged { floatingBarsHeight.intValue = it.height },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    com.music.manychord.ui.components.HandoffLiveBanner(
+                        localVideoId = player.song?.videoId,
+                        isKo = java.util.Locale.getDefault().language == "ko",
+                    )
                     QueueActionNoticeHost(queueNotice)
                     player.song?.let { song ->
                         MiniPlayer(

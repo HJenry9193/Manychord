@@ -203,6 +203,15 @@ class LayaApplication : Application(), SingletonImageLoader.Factory {
         // and the clock offset are not restored — both are re-established on
         // the next connect, which is the only way to be sure they are current.
         ListenTogether.init(this)
+        com.music.manychord.data.handoff.HandoffManager.init(
+            backingStore = com.music.manychord.data.handoff.SettingsHandoffStore(
+                com.russhwolf.settings.SharedPreferencesSettings(
+                    getSharedPreferences("manychord_handoff", MODE_PRIVATE),
+                ),
+            ),
+            defaultDeviceName = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim().ifBlank { "Android" },
+            defaultDeviceType = "phone",
+        )
         SearchHistory.init(this)
         LastPlayed.init(this)
         BoundedContextPersistence.init(this)

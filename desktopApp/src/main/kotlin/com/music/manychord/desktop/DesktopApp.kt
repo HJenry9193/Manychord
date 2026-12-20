@@ -944,6 +944,20 @@ fun LayaDesktopApp() {
         playCurrent(startPlaying)
     }
 
+    fun playSongAt(song: Song, startPositionMs: Long) {
+        if (partyTrackChangeBlocked()) return
+        val tapped = canonicalSong(song)
+        val songs = QueueTimeline.buildOneOffQueue(liveQueue.songs, liveQueue.index, tapped, tapped.queueSource())
+        liveQueue = DesktopQueue(songs, index = 0)
+        preShuffleOrder = emptyList()
+        selectedSong = tapped
+        history = (listOf(tapped) + history.filterNot { it.videoId == tapped.videoId }).take(50)
+        saveQueue()
+        persistence.saveHistory(history)
+        playbackEngine.load(tapped, true, startPositionMs.coerceAtLeast(0L))
+        ListenIdentity.known(tapped)?.let { scope.launch { DesktopScrobbling.updateNowPlaying(it) } }
+    }
+
     /** Opens the Spotify sign-in window for an `sp_dc`, or closes the one already open. */
     fun signInToSpotify() {
         spotifySignInJob?.let {
@@ -1948,40 +1962,28 @@ fun LayaDesktopApp() {
     // The music video follows this engine's playhead — see DesktopMusicVideo.
     DesktopMusicVideo.playback = playbackEngine.state
 
-    val handoffOnline by com.music.manychord.data.sync.HandoffConnect.connected.collectAsState()
-    LaunchedEffect(Unit) {
-        val savedId = persistence.string("handoff_account_id")
-        val savedToken = persistence.string("handoff_account_token")
-        if (!com.music.manychord.data.sync.HandoffConnect.connected.value && savedId.isNotBlank() && savedToken.isNotBlank()) {
-            val devName = persistence.string("handoff_device_name").ifBlank {
-                runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrDefault("Manychord PC")
-            }
-            val devType = persistence.string("handoff_device_type").ifBlank { "desktop" }
-            com.music.manychord.data.sync.HandoffConnect.startWithToken(
-                scope = this,
-                accountId = savedId,
-                accountToken = savedToken,
-                deviceName = devName,
-                deviceType = devType,
-            )
-        }
-    }
-    LaunchedEffect(playback.song?.videoId, playback.isPlaying, handoffOnline) {
-        if (!handoffOnline) return@LaunchedEffect
-        val devName = persistence.string("handoff_device_name").ifBlank {
-            runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrDefault("Manychord PC")
-        }
-        val devType = persistence.string("handoff_device_type").ifBlank { "desktop" }
-        val song = playback.song
-        com.music.manychord.data.sync.HandoffConnect.publishState(
-            deviceName = devName,
-            deviceType = devType,
-            videoId = song?.videoId.orEmpty(),
-            title = song?.title.orEmpty(),
-            artist = song?.artist.orEmpty(),
-            positionMs = playback.positionMs,
-            isPlaying = playback.isPlaying,
+    DisposableEffect(playbackEngine) {
+        com.music.manychord.data.handoff.HandoffManager.bindPlayback(
+            snapshotProvider = {
+                val st = playbackEngine.state.value
+                com.music.manychord.data.handoff.HandoffManager.LocalPlayback(
+                    song = st.song,
+                    positionMs = st.positionMs,
+                    durationMs = st.durationMs,
+                    isPlaying = st.isPlaying,
+                )
+            },
+            onResumeHere = { song, startAtMs ->
+                scope.launch { playSongAt(song, startAtMs) }
+            },
+            onPauseLocal = {
+                scope.launch { playbackEngine.pause() }
+            },
         )
+        onDispose {}
+    }
+    LaunchedEffect(playback.song?.videoId, playback.isPlaying, playback.positionMs / 3_000L) {
+        com.music.manychord.data.handoff.HandoffManager.notifyLocalPlaybackChanged()
     }
 
     // The audio/video switch, as the phone's: the playing track's other cut — its music video or
@@ -4493,7 +4495,7 @@ fun LayaDesktopApp() {
                                     onDismiss = ::goBack,
                                 )
                                 DesktopSettingsPage.PROXY -> DesktopVpnDialog(onDismiss = ::goBack)
-                                DesktopSettingsPage.HANDOFF -> DesktopHandoffDialog(onDismiss = ::goBack)
+                                DesktopSettingsPage.HANDOFF -> DesktopHandoffPage(onDismiss = ::goBack)
                                 DesktopSettingsPage.LICENSES -> DesktopLicensesPage(onDismiss = ::goBack)
                             }
                             }
@@ -4818,6 +4820,12 @@ fun LayaDesktopApp() {
                             menu = { song -> songMenu(song) },
                         )
                     }
+                    DesktopHandoffLiveBanner(
+                        localVideoId = playback.song?.videoId,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 16.dp + contentPadding.calculateBottomPadding()),
+                    )
                 }
                 }
                 }

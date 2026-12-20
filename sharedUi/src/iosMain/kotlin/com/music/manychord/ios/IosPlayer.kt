@@ -274,6 +274,28 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
             NSNotificationCenter.defaultCenter.addObserverForName(it, null, NSOperationQueue.mainQueue) { _ -> saveState() }
         }
         party.start()
+        com.music.manychord.data.handoff.HandoffManager.bindPlayback(
+            snapshotProvider = {
+                com.music.manychord.data.handoff.HandoffManager.LocalPlayback(
+                    song = song,
+                    positionMs = position.positionMs.coerceAtLeast(0L),
+                    durationMs = durationMs.coerceAtLeast(0L),
+                    isPlaying = isPlaying,
+                )
+            },
+            onResumeHere = { remoteSong, startAtMs ->
+                scope.launch { playAt(remoteSong, startAtMs) }
+            },
+            onPauseLocal = {
+                scope.launch { setPlaying(false) }
+            },
+        )
+        scope.launch {
+            while (true) {
+                delay(1_500L)
+                com.music.manychord.data.handoff.HandoffManager.notifyLocalPlaybackChanged()
+            }
+        }
         scope.launch { AppSettings.spatialAudio.collect { IosDsp.setSpatial(it) } }
         scope.launch { AppSettings.playbackSpeed.collect { engine.setSpeed(it) } }
         scope.launch {
@@ -441,6 +463,13 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
             queue = entries
             start(startIndex)
         }
+    }
+
+    fun playAt(song: Song, startAtMs: Long) = intent {
+        resetMix(null)
+        autoplayJob?.cancel()
+        queue = listOf(song.asQueueEntry(QueueTier.CONTEXT))
+        start(0, startAtMs.coerceAtLeast(0L))
     }
 
     /** Where Next goes: the following track, wrapping to the top under Repeat all. */

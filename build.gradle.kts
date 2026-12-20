@@ -41,8 +41,8 @@ buildscript {
  * No "v" in the name — the in-app updater reads it as a number; the "v" is the
  * release tag's alone.
  */
-extra["layaVersionCode"] = 45
-extra["layaVersionName"] = "1.0.44"
+extra["layaVersionCode"] = 46
+extra["layaVersionName"] = "1.0.45"
 
 /*
  * Bump this by hand before cutting each sideloaded test build ("beta2",
