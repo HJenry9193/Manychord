@@ -193,7 +193,10 @@ private fun desktopMain() = application {
             LayaDesktopApp()
         }
     }
-    DesktopPictureInPictureWindow()
+    val pipLanguage by DesktopStrings.language.collectAsState()
+    androidx.compose.runtime.key(pipLanguage) {
+        DesktopPictureInPictureWindow()
+    }
 }
 
 // The now-playing screen's two-column layout starts at 560dp wide (LANDSCAPE_PLAYER_MIN_WIDTH in

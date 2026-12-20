@@ -126,4 +126,40 @@ class DesktopRangeStreamTest {
         }
         assertContentEquals(whole, seen.get())
     }
+
+    @Test
+    fun `forwards Origin Referer and User-Agent headers intact`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val whole = ByteArray(1024) { (it % 61).toByte() }
+        val seenOrigin = AtomicReference<String?>()
+        val seenReferer = AtomicReference<String?>()
+        val seenUa = AtomicReference<String?>()
+        server.createContext("/media") { exchange ->
+            seenOrigin.set(exchange.requestHeaders.getFirst("Origin"))
+            seenReferer.set(exchange.requestHeaders.getFirst("Referer"))
+            seenUa.set(exchange.requestHeaders.getFirst("User-Agent"))
+            exchange.responseHeaders.add("Content-Range", "bytes 0-${whole.size - 1}/${whole.size}")
+            exchange.sendResponseHeaders(206, whole.size.toLong())
+            exchange.responseBody.use { it.write(whole) }
+        }
+        server.start()
+        try {
+            val stream = DesktopRangeStream(
+                url = "http://127.0.0.1:${server.address.port}/media",
+                headers = mapOf(
+                    "Origin" to "https://music.youtube.com",
+                    "Referer" to "https://music.youtube.com/",
+                    "User-Agent" to "Mozilla/5.0 ManychordTest",
+                ),
+            )
+            val buffer = ByteArray(whole.size)
+            val taken = stream.read(buffer, buffer.size)
+            assertEquals(whole.size, taken)
+        } finally {
+            server.stop(0)
+        }
+        assertEquals("https://music.youtube.com", seenOrigin.get())
+        assertEquals("https://music.youtube.com/", seenReferer.get())
+        assertEquals("Mozilla/5.0 ManychordTest", seenUa.get())
+    }
 }

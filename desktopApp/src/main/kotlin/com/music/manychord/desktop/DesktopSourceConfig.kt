@@ -6,8 +6,10 @@ import java.net.URI
 /** The kinds of source this build knows how to talk to. */
 @Serializable
 internal enum class DesktopSourceKind(
-    val label: String,
-    val detail: String,
+    private val labelKey: String,
+    private val defaultLabel: String,
+    private val detailKey: String,
+    private val defaultDetail: String,
     val labels: List<String>,
     val needsServer: Boolean,
     val supportsLossless: Boolean,
@@ -15,8 +17,10 @@ internal enum class DesktopSourceKind(
 ) {
     /** An addon server the user pointed at themselves. */
     ADDON(
-        label = "Addon",
-        detail = "An addon server you host or were given a link to. Searched and streamed over " +
+        labelKey = "d_addon",
+        defaultLabel = "Addon",
+        detailKey = "d_addon_detail",
+        defaultDetail = "An addon server you host or were given a link to. Searched and streamed over " +
             "plain HTTP — no code is downloaded or run.",
         labels = listOf("FLAC", "Lossless", "Hi-Res"),
         needsServer = true,
@@ -26,8 +30,10 @@ internal enum class DesktopSourceKind(
 
     /** A module index the user pointed at themselves. */
     CUSTOM_MODULE(
-        label = DesktopStrings["d_custom_module", "Custom module"],
-        detail = "Your own compatible module index. Tried before the built-in one.",
+        labelKey = "d_custom_module",
+        defaultLabel = "Custom module",
+        detailKey = "d_custom_module_detail",
+        defaultDetail = "Your own compatible module index. Tried before the built-in one.",
         labels = listOf("FLAC", "Lossless", "Hi-Res", "Plugins"),
         needsServer = true,
         supportsLossless = true,
@@ -36,8 +42,10 @@ internal enum class DesktopSourceKind(
 
     /** A module index seeded from a build-time URL. */
     MODULE(
-        label = DesktopStrings["d_module_source", "Module source"],
-        detail = "JavaScript modules for FLAC, lossless, Hi-Res and more.",
+        labelKey = "d_module_source",
+        defaultLabel = "Module source",
+        detailKey = "d_module_source_detail",
+        defaultDetail = "JavaScript modules for FLAC, lossless, Hi-Res and more.",
         labels = listOf("FLAC", "Lossless", "Hi-Res", "Plugins"),
         needsServer = true,
         supportsLossless = true,
@@ -45,51 +53,68 @@ internal enum class DesktopSourceKind(
     ),
     /** Built-in Tidal through the SpotiFLAC extensions' broker; see [DesktopLossless]. */
     TIDAL(
-        label = "Tidal",
-        detail = "Lossless FLAC from Tidal",
+        labelKey = "d_source_tidal",
+        defaultLabel = "Tidal",
+        detailKey = "d_source_tidal_detail",
+        defaultDetail = "Lossless FLAC from Tidal",
         labels = listOf("FLAC", "Lossless"),
         needsServer = false,
         supportsLossless = true,
         rank = 1,
     ),
     QOBUZ(
-        label = "Qobuz",
-        detail = "Lossless and Hi-Res FLAC from Qobuz",
+        labelKey = "d_source_qobuz",
+        defaultLabel = "Qobuz",
+        detailKey = "d_source_qobuz_detail",
+        defaultDetail = "Lossless and Hi-Res FLAC from Qobuz",
         labels = listOf("FLAC", "Lossless", "Hi-Res"),
         needsServer = false,
         supportsLossless = true,
         rank = 1,
     ),
     JIOSAAVN(
-        label = "JioSaavn",
-        detail = "High Quality · 320kbps",
+        labelKey = "d_source_jiosaavn",
+        defaultLabel = "JioSaavn",
+        detailKey = "d_source_jiosaavn_detail",
+        defaultDetail = "High Quality · 320kbps",
         labels = listOf("High Quality", "320kbps"),
         needsServer = false,
         supportsLossless = false,
         rank = 2,
     ),
     YOUTUBE(
-        label = "YouTube Music",
-        detail = "Lossy · Full catalogue · Radio",
+        labelKey = "d_source_youtube",
+        defaultLabel = "YouTube Music",
+        detailKey = "d_source_youtube_detail",
+        defaultDetail = "Lossy · Full catalogue · Radio",
         labels = listOf("Lossy", "Full catalogue", "Radio"),
         needsServer = false,
         supportsLossless = false,
         rank = 3,
     ),
+    ;
+
+    val label: String get() = DesktopStrings[labelKey, defaultLabel]
+    val detail: String get() = DesktopStrings[detailKey, defaultDetail]
 }
 
 /** The stream ceiling in force, as the rungs the settings sheet offers. */
 internal enum class DesktopAudioQuality(
     /** Ceiling for the YouTube ladder. */
     val maxKbps: Int,
-    val label: String,
-    val detail: String,
+    private val labelKey: String,
+    private val defaultLabel: String,
+    private val detailKey: String,
+    private val defaultDetail: String,
 ) {
-    LOW(64, "Low", "~64 kbps · smallest download"),
-    MEDIUM(Int.MAX_VALUE, "Medium", "Best available · ~171 kbps Opus"),
-    HIGH(Int.MAX_VALUE, "High", "JioSaavn up to 320kbps, YouTube fallback"),
-    LOSSLESS(Int.MAX_VALUE, "Lossless", "Your addons + JioSaavn, bit-exact where available"),
+    LOW(64, "d_quality_low", "Low", "d_quality_low_detail", "~64 kbps · smallest download"),
+    MEDIUM(Int.MAX_VALUE, "d_quality_medium", "Medium", "d_quality_medium_detail", "Best available · ~171 kbps Opus"),
+    HIGH(Int.MAX_VALUE, "d_quality_high", "High", "d_quality_high_detail", "JioSaavn up to 320kbps, YouTube fallback"),
+    LOSSLESS(Int.MAX_VALUE, "d_quality_lossless", "Lossless", "d_quality_lossless_detail", "Your addons + JioSaavn, bit-exact where available"),
     ;
+
+    val label: String get() = DesktopStrings[labelKey, defaultLabel]
+    val detail: String get() = DesktopStrings[detailKey, defaultDetail]
 
     /** Whether a stream started under this ceiling may be served by [kind]. */
     fun permits(kind: DesktopSourceKind): Boolean = when (this) {

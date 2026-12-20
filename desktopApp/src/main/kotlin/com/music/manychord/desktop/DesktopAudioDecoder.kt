@@ -154,10 +154,18 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         av_dict_set(options, "reconnect_on_network_error", "1", 0)
         av_dict_set(options, "reconnect_delay_max", "5", 0)
         av_dict_set(options, "rw_timeout", "15000000", 0)
-        // A manifest saved to disk (Tidal's DASH) may only fetch file/crypto/data by default; its
-        // segments are https.
-        if (transport != null && url.startsWith("/")) {
+        // A manifest saved to disk (Tidal's DASH, e.g. `/tmp/...` or `C:\Users\...\Temp\...`) may only
+        // fetch file/crypto/data by default; its segments are https.
+        val isHttpUrl = url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
+        if (transport != null && !isHttpUrl) {
             av_dict_set(options, "protocol_whitelist", "file,http,https,tcp,tls,crypto,data", 0)
+        }
+        // Route FFmpeg's direct HTTPS fetches (HLS, Tidal DASH segments, Qobuz, JioSaavn) through
+        // the active app-local WireGuard CONNECT proxy when whole-app VPN is running.
+        if (!windowed && (isHttpUrl || transport != null)) {
+            DesktopLoginProxy.activeHttpProxyUrl()?.let { proxyUrl ->
+                av_dict_set(options, "http_proxy", proxyUrl, 0)
+            }
         }
 
         val opened = if (windowed) windowedContext(url, headers) else AVFormatContext(null)

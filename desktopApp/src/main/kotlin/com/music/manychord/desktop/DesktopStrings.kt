@@ -1,6 +1,7 @@
 package com.music.manychord.desktop
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,12 @@ import javax.xml.parsers.DocumentBuilderFactory
  * key: a half-translated locale should read as mostly-English, not as a debug build.
  */
 object DesktopStrings {
+
+    internal const val KEY_LANGUAGE = "app_language"
+
+    // Must be initialized BEFORE init {} runs catalogue() -> load() -> unescape()!
+    private val UNICODE_ESCAPE = Regex("""\\u([0-9a-fA-F]{4})""")
+    private val initialSystemLocale: Locale = Locale.getDefault()
 
     /** The languages there are catalogues for, by IETF tag. */
     val available: List<DesktopLanguage> = listOf(
@@ -45,15 +52,19 @@ object DesktopStrings {
     private val english: Map<String, String> by lazy { catalogue("en") }
 
     private var current by mutableStateOf<Map<String, String>>(emptyMap())
+    private var revision by mutableIntStateOf(0)
 
-    private val _language = MutableStateFlow(DesktopPersistence().string(KEY_LANGUAGE))
+    private val _language = MutableStateFlow(
+        runCatching { DesktopPersistence().string(KEY_LANGUAGE) }.getOrDefault(""),
+    )
 
     /** The stored choice: a tag, or blank for the system's own language. */
     val language: StateFlow<String> = _language
 
     init {
+        val chosen = _language.value
         val tag = resolvedTag()
-        applyJvmLocale(tag)
+        applyJvmLocale(chosen, tag)
         current = catalogue(tag)
     }
 
@@ -63,13 +74,13 @@ object DesktopStrings {
         // Migrate legacy single "zh" (Simplified) to explicit script tag.
         if (chosen.isNotBlank()) {
             if (chosen == "zh") return "zh-Hans"
-            if (available.any { it.tag.equals(chosen, ignoreCase = true) }) return chosen
+            available.firstOrNull { it.tag.equals(chosen, ignoreCase = true) }?.let { return it.tag }
             return com.music.manychord.data.LocaleTags.normalizeAppTag(chosen)
         }
         val system = com.music.manychord.data.LocaleTags.normalizeAppTag(
-            Locale.getDefault().toLanguageTag(),
+            initialSystemLocale.toLanguageTag(),
         )
-        return if (available.any { it.tag.equals(system, ignoreCase = true) }) system else "en"
+        return available.firstOrNull { it.tag.equals(system, ignoreCase = true) }?.tag ?: "en"
     }
 
     /**
@@ -93,22 +104,39 @@ object DesktopStrings {
     }
 
     fun setLanguage(tag: String) {
-        DesktopPersistence().saveString(KEY_LANGUAGE, tag)
+        runCatching { DesktopPersistence().saveString(KEY_LANGUAGE, tag) }
         _language.value = tag
         val resolved = resolvedTag()
-        applyJvmLocale(resolved)
+        applyJvmLocale(tag, resolved)
         current = catalogue(resolved)
+        revision++
     }
 
-    private fun applyJvmLocale(tag: String) {
-        if (tag.isNotBlank()) {
-            runCatching { Locale.setDefault(Locale.forLanguageTag(tag)) }
+    private fun applyJvmLocale(chosenTag: String, resolvedTag: String) {
+        runCatching {
+            if (chosenTag.isBlank()) {
+                Locale.setDefault(initialSystemLocale)
+            } else {
+                val jvmTag = when (resolvedTag) {
+                    "ko" -> "ko-KR"
+                    "en" -> "en-US"
+                    "ja" -> "ja-JP"
+                    "zh-Hans" -> "zh-CN"
+                    "zh-Hant" -> "zh-TW"
+                    else -> resolvedTag
+                }
+                Locale.setDefault(Locale.forLanguageTag(jvmTag))
+            }
         }
     }
 
     /** The label shown for the stored choice. */
-    fun languageLabel(): String =
-        available.firstOrNull { it.tag == _language.value }?.label ?: "System default"
+    fun languageLabel(): String {
+        revision // Observe Compose language switches
+        val chosen = _language.value
+        if (chosen.isBlank()) return get("d_system_default", "System default")
+        return available.firstOrNull { it.tag == chosen }?.label ?: get("d_system_default", "System default")
+    }
 
     /**
      * The string for [key], or [fallback] when no catalogue has one.
@@ -116,8 +144,10 @@ object DesktopStrings {
      * The fallback is the English text the call site would otherwise have held literally, so an
      * untranslated key still reads as the sentence it was written as.
      */
-    operator fun get(key: String, fallback: String = key): String =
-        current[key] ?: english[key] ?: fallback
+    operator fun get(key: String, fallback: String = key): String {
+        revision // Observe Compose language switches
+        return current[key] ?: english[key] ?: fallback
+    }
 
     /** As [get], with Android's `%1$s`-style positional arguments filled in. */
     fun format(key: String, vararg arguments: Any?, fallback: String = key): String =
@@ -153,11 +183,10 @@ object DesktopStrings {
         val decoded = UNICODE_ESCAPE.replace(raw) { it.groupValues[1].toInt(16).toChar().toString() }
         return decoded.replace("\\'", "'").replace("\\\"", "\"").replace("\\n", "\n")
     }
-
-    private val UNICODE_ESCAPE = Regex("""\\u([0-9a-fA-F]{4})""")
-
-    internal const val KEY_LANGUAGE = "app_language"
 }
 
 /** One entry in the language picker. */
-data class DesktopLanguage(val tag: String, val label: String)
+data class DesktopLanguage(val tag: String, val label: String) {
+    fun displayLabel(): String =
+        if (tag.isBlank()) DesktopStrings["d_system_default", label] else label
+}

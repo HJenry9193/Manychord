@@ -1,5 +1,11 @@
 package com.music.manychord.desktop
 
+import com.music.manychord.data.Http
+import com.music.manychord.data.innertube.StreamResolver
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Request
+import okhttp3.Response
 import org.bytedeco.ffmpeg.avformat.AVFormatContext
 import org.bytedeco.ffmpeg.avformat.AVIOContext
 import org.bytedeco.ffmpeg.avformat.Read_packet_Pointer_BytePointer_int
@@ -13,20 +19,40 @@ import org.bytedeco.ffmpeg.global.avutil.av_free
 import org.bytedeco.ffmpeg.global.avutil.av_malloc
 import org.bytedeco.javacpp.BytePointer
 import org.bytedeco.javacpp.Pointer
-import com.music.manychord.data.innertube.StreamResolver
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.time.Duration
+import java.io.IOException
 import java.util.concurrent.CompletableFuture
 
-/** Reads a remote file in bounded windows rather than as one open-ended request. */
+/**
+ * Reads a remote file in bounded HTTP Range windows rather than as one open-ended request.
+ *
+ * Uses the shared [Http.client] (OkHttp) rather than `java.net.http.HttpClient` so:
+ * 1. Every range request honours `ProxySelector.getDefault()` ([DesktopLoginProxy] / WireGuard VPN),
+ *    keeping the playback IP identical to the IP [StreamResolver] / InnerTubeX minted the signed
+ *    `googlevideo.com` URL from.
+ * 2. Headers restricted by `java.net.http.HttpRequest` (such as `Origin`, required by web/visionOS
+ *    YouTube clients) are transmitted intact instead of being silently dropped.
+ */
 internal class DesktopRangeStream(
     private val url: String,
     private val headers: Map<String, String> = emptyMap(),
     private val windowBytes: Int = DEFAULT_WINDOW,
 ) {
+    private class WindowResult(
+        val code: Int,
+        val contentRange: String?,
+        val body: ByteArray,
+    )
+
+    private class PendingWindow(
+        val start: Long,
+        val call: Call,
+        val future: CompletableFuture<WindowResult?>,
+    ) {
+        fun cancel() {
+            call.cancel()
+            future.cancel(true)
+        }
+    }
 
     /** Total length in bytes, or -1 until the first response has stated one. */
     var length: Long = -1L
@@ -37,21 +63,24 @@ internal class DesktopRangeStream(
 
     /** Where [window] starts in the file; -1 when nothing is held. */
     private var windowStart = -1L
+    private var windowSupportsRanges = false
 
-    /** The window after the one held, already on its way: a read never waits on the network mid-file. */
-    private var ahead: Pair<Long, CompletableFuture<HttpResponse<ByteArray>?>>? = null
+    /** The window after the one held, already on its way once sequential reading progresses. */
+    private var ahead: PendingWindow? = null
 
-    /** Where the next read will come from. */
     fun position(): Long = position
 
     fun seek(offset: Long) {
-        position = offset.coerceAtLeast(0)
+        val clamped = offset.coerceAtLeast(0)
+        position = clamped
+        val targetStart = clamped - (clamped % windowBytes)
+        val pending = ahead
+        if (pending != null && pending.start != targetStart && !holds(clamped)) {
+            pending.cancel()
+            ahead = null
+        }
     }
 
-    /**
-     * Fills up to [count] bytes at the current position, returning how many — or -1 at the end of
-     * the file.
-     */
     fun read(into: ByteArray, count: Int): Int {
         if (count <= 0) return 0
         if (length >= 0 && position >= length) return -1
@@ -62,32 +91,36 @@ internal class DesktopRangeStream(
         val taken = minOf(count, available)
         System.arraycopy(window, offset, into, 0, taken)
         position += taken
+        // Prefetch the next window once sequential reading passes 25% of the current window
+        // (avoids a wasted 512 KB fetch during FFmpeg's initial ftyp -> moov end-of-file probe).
+        if (windowSupportsRanges && ahead == null && offset + taken >= maxOf(window.size / 4, 1)) {
+            val next = windowStart + window.size
+            if (next < length) {
+                ahead = enqueueWindow(next)
+            }
+        }
         return taken
     }
 
     private fun holds(at: Long): Boolean =
         windowStart >= 0 && at >= windowStart && at < windowStart + window.size
 
-    /** Fetches the window containing [at], from the one fetched ahead when it is that one. */
     private fun fetchWindowFor(at: Long): Boolean {
         val start = at - (at % windowBytes)
-        val pending = ahead?.takeIf { it.first == start }?.second
-        if (pending == null) ahead?.second?.cancel(true)
+        val pending = ahead?.takeIf { it.start == start }
+        if (pending == null) ahead?.cancel()
         ahead = null
-        val response = pending?.let { runCatching { it.join() }.getOrNull() }
-            ?: runCatching { client.send(request(start), HttpResponse.BodyHandlers.ofByteArray()) }.getOrNull()
+        val response = pending?.let { runCatching { it.future.join() }.getOrNull() }
+            ?: executeWindow(start)
             ?: return false
-        if (response.statusCode() !in 200..299) {
-            // A URL cleared before playback has been refused mid-track: tell the resolver, as the
-            // phone's ChunkedDataSource does, so it forgets it and benches the client that minted it.
-            StreamResolver.onPlaybackRefused(url, response.statusCode())
+        if (response.code !in 200..299) {
+            StreamResolver.onPlaybackRefused(url, response.code)
             return false
         }
 
-        val body = response.body()
-        // A server that honoured the range says where the bytes came from and how many there are in
-        // total.
-        val stated = response.headers().firstValue("content-range").orElse(null)
+        val body = response.body
+        val stated = response.contentRange
+        windowSupportsRanges = stated != null
         if (stated != null) {
             windowStart = stated.substringAfter("bytes ").substringBefore('-').trim().toLongOrNull() ?: start
             length = stated.substringAfterLast('/').trim().toLongOrNull() ?: length
@@ -97,48 +130,70 @@ internal class DesktopRangeStream(
         }
         window = body
         if (length < 0) length = windowStart + body.size
-        val next = windowStart + body.size
-        if (stated != null && next < length) {
-            ahead = next to client.sendAsync(request(next), HttpResponse.BodyHandlers.ofByteArray())
-                .exceptionally { null }
-        }
         return body.isNotEmpty()
     }
 
-    private fun request(start: Long): HttpRequest {
-        val request = HttpRequest.newBuilder(URI.create(url))
-            .timeout(Duration.ofSeconds(20))
+    private fun buildRequest(start: Long): Request {
+        val builder = Request.Builder()
+            .url(url)
+            .get()
             .header("Range", "bytes=$start-${start + windowBytes - 1}")
             .header("Accept", "*/*")
-            // Anything else would arrive compressed and the byte offsets the caller is counting in
-            // would stop meaning anything.
             .header("Accept-Encoding", "identity")
-        headers.forEach { (name, value) -> runCatching { request.header(name, value) } }
-        return request.GET().build()
+        headers.forEach { (name, value) ->
+            if (!name.equals("Range", ignoreCase = true) && !name.equals("Accept-Encoding", ignoreCase = true)) {
+                builder.header(name, value)
+            }
+        }
+        return builder.build()
     }
 
-    /** Lets go of the window on its way, for a stream no longer read. */
+    private fun executeWindow(start: Long): WindowResult? = runCatching {
+        Http.client.newCall(buildRequest(start)).execute().use { res ->
+            WindowResult(
+                code = res.code,
+                contentRange = res.header("Content-Range"),
+                body = if (res.code in 200..299) res.body.bytes() else ByteArray(0),
+            )
+        }
+    }.getOrNull()
+
+    private fun enqueueWindow(start: Long): PendingWindow {
+        val call = Http.client.newCall(buildRequest(start))
+        val future = CompletableFuture<WindowResult?>()
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                future.complete(null)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val parsed = runCatching {
+                    response.use { res ->
+                        WindowResult(
+                            code = res.code,
+                            contentRange = res.header("Content-Range"),
+                            body = if (res.code in 200..299) res.body.bytes() else ByteArray(0),
+                        )
+                    }
+                }.getOrNull()
+                future.complete(parsed)
+            }
+        })
+        return PendingWindow(start, call, future)
+    }
+
     fun close() {
-        ahead?.second?.cancel(true)
+        ahead?.cancel()
         ahead = null
     }
 
     private companion object {
-        /** Comfortably inside what Google will serve. */
         const val DEFAULT_WINDOW = 512 * 1024
-
-        val client: HttpClient = HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .connectTimeout(Duration.ofSeconds(15))
-            .build()
     }
 }
 
 /**
- * FFmpeg reading through [DesktopRangeStream] rather than its own HTTP client: a format context
- * whose bytes arrive a window at a time, which googlevideo serves at full speed where one
- * open-ended request is throttled to about real time. [close] after the context is closed —
- * custom I/O is not freed by avformat_close_input.
+ * FFmpeg reading through [DesktopRangeStream] rather than its own HTTP client.
  */
 internal class DesktopRangeIo(url: String, headers: Map<String, String>, windowBytes: Int? = null) {
     private val source = if (windowBytes != null) DesktopRangeStream(url, headers, windowBytes) else DesktopRangeStream(url, headers)
@@ -154,7 +209,6 @@ internal class DesktopRangeIo(url: String, headers: Map<String, String>, windowB
     }
     private var seek: Seek_Pointer_long_int? = object : Seek_Pointer_long_int() {
         override fun call(opaque: Pointer?, offset: Long, whence: Int): Long {
-            // FFmpeg asks for the length this way rather than with a seek.
             if (whence == AVSEEK_SIZE) return source.length
             val target = when (whence) {
                 SEEK_CUR -> source.position() + offset
@@ -169,7 +223,6 @@ internal class DesktopRangeIo(url: String, headers: Map<String, String>, windowB
         BytePointer(av_malloc(IO_BUFFER_BYTES.toLong())), IO_BUFFER_BYTES, 0, null, read, null, seek,
     )
 
-    /** avformat_open_input sets AVFMT_FLAG_CUSTOM_IO itself when it finds a pb already there. */
     val context: AVFormatContext = avformat_alloc_context().also { it.pb(avio) }
 
     fun close() {
@@ -187,7 +240,6 @@ internal class DesktopRangeIo(url: String, headers: Map<String, String>, windowB
     }
 
     private companion object {
-        /** How much FFmpeg buffers between calls into [DesktopRangeStream]. */
         const val IO_BUFFER_BYTES = 64 * 1024
         const val SEEK_CUR = 1
         const val SEEK_END = 2

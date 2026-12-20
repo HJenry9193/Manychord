@@ -523,9 +523,9 @@ private enum class DesktopRepeatMode {
     }
 
     fun label(): String = when (this) {
-        OFF -> "Off"
-        ALL -> "All"
-        ONE -> "One"
+        OFF -> DesktopStrings["d_off", "Off"]
+        ALL -> DesktopStrings["d_repeat_all", "All"]
+        ONE -> DesktopStrings["d_repeat_one", "One"]
     }
 }
 
@@ -3002,11 +3002,27 @@ fun LayaDesktopApp() {
         loadHome()
     }
 
+    val appLanguage by DesktopStrings.language.collectAsState()
+    var lastResolvedLanguage by remember { mutableStateOf(DesktopStrings.resolvedTag()) }
+
     // The feed is the account's: signing in, out or across to another channel is a different Home,
     // and Recently Played only exists with an account behind it.
     LaunchedEffect(youtubeSignedIn, activeAccountId) {
         val identity = "${DesktopYouTubeAuth.isSignedIn}/${DesktopAccounts.activeAccountId()}"
         if (homeIdentity != null && identity != homeIdentity) loadHome()
+    }
+
+    LaunchedEffect(appLanguage) {
+        val resolved = DesktopStrings.resolvedTag()
+        if (resolved != lastResolvedLanguage) {
+            lastResolvedLanguage = resolved
+            loadHome()
+            exploreState = UiState.Loading
+            if (destination == DesktopDestination.EXPLORE) {
+                exploreReloads++
+            }
+            if (youtubeSignedIn) reloadLibrary()
+        }
     }
 
     // The mark on a downloaded row, for the shared pages.
@@ -3554,6 +3570,7 @@ fun LayaDesktopApp() {
         }
     }
 
+    androidx.compose.runtime.key(appLanguage) {
     MaterialTheme(
         colorScheme = desktopColorScheme(),
         typography = desktopTypography(),
@@ -4834,6 +4851,7 @@ fun LayaDesktopApp() {
         }
         }
     }
+    }
 
 }
 
@@ -5234,53 +5252,57 @@ private fun DesktopSidebar(
             DesktopSidebarItem(LayaIcons.Home, DesktopStrings["home", "Home"], destination == DesktopDestination.LISTEN_NOW) {
                 onDestinationSelected(DesktopDestination.LISTEN_NOW)
             }
-            DesktopSidebarItem(LayaIcons.Explore, "Explore", destination == DesktopDestination.EXPLORE) {
+            DesktopSidebarItem(LayaIcons.Explore, DesktopStrings["explore", "Explore"], destination == DesktopDestination.EXPLORE) {
                 onDestinationSelected(DesktopDestination.EXPLORE)
             }
-            DesktopSidebarItem(LayaIcons.Library, "Library", destination == DesktopDestination.LIBRARY) {
+            DesktopSidebarItem(LayaIcons.Library, DesktopStrings["library", "Library"], destination == DesktopDestination.LIBRARY) {
                 onDestinationSelected(DesktopDestination.LIBRARY)
             }
-            DesktopSidebarItem(LayaIcons.Search, "Search", destination == DesktopDestination.SEARCH) {
+            DesktopSidebarItem(LayaIcons.Search, DesktopStrings["d_search", "Search"], destination == DesktopDestination.SEARCH) {
                 onDestinationSelected(DesktopDestination.SEARCH)
             }
             Spacer(Modifier.height(6.dp))
             HorizontalDivider(color = desktopChromeDivider())
             Spacer(Modifier.height(12.dp))
             if (HISTORY_KEY !in hiddenSidebar) {
+                val historyLabel = DesktopStrings["history", "History"]
                 DesktopSidebarItem(
                     LayaIcons.Clock,
-                    "History",
+                    historyLabel,
                     destination == DesktopDestination.HISTORY,
                     onClick = { onDestinationSelected(DesktopDestination.HISTORY) },
-                    onHide = { DesktopSidebarVisibility.hide(HISTORY_KEY, "History") },
+                    onHide = { DesktopSidebarVisibility.hide(HISTORY_KEY, historyLabel) },
                 )
             }
             if (RECOGNIZE_KEY !in hiddenSidebar) {
+                val recognizeLabel = DesktopStrings["recognize", "Recognize"]
                 DesktopSidebarItem(
                     com.music.manychord.ui.screens.RecognitionIcon,
-                    "Recognize",
+                    recognizeLabel,
                     destination == DesktopDestination.RECOGNIZE,
                     onClick = { onDestinationSelected(DesktopDestination.RECOGNIZE) },
-                    onHide = { DesktopSidebarVisibility.hide(RECOGNIZE_KEY, "Recognize") },
+                    onHide = { DesktopSidebarVisibility.hide(RECOGNIZE_KEY, recognizeLabel) },
                 )
             }
             val queued by DesktopDownloadQueue.active.collectAsState()
             if (DOWNLOADS_KEY !in hiddenSidebar) {
+                val downloadsLabel = DesktopStrings["downloads", "Downloads"]
                 DesktopSidebarItem(
                     LayaIcons.Download,
-                    if (queued.isEmpty()) "Downloads" else "Downloads · ${queued.size}",
+                    if (queued.isEmpty()) downloadsLabel else "$downloadsLabel · ${queued.size}",
                     destination == DesktopDestination.DOWNLOADS,
                     onClick = { onDestinationSelected(DesktopDestination.DOWNLOADS) },
-                    onHide = { DesktopSidebarVisibility.hide(DOWNLOADS_KEY, "Downloads") },
+                    onHide = { DesktopSidebarVisibility.hide(DOWNLOADS_KEY, downloadsLabel) },
                 )
             }
             if (LOCAL_MUSIC_KEY !in hiddenSidebar) {
+                val localMusicLabel = DesktopStrings["local_music", "Local Music"]
                 DesktopSidebarItem(
                     LayaIcons.Library,
-                    "Local Music",
+                    localMusicLabel,
                     destination == DesktopDestination.LOCAL_MUSIC,
                     onClick = { onDestinationSelected(DesktopDestination.LOCAL_MUSIC) },
-                    onHide = { DesktopSidebarVisibility.hide(LOCAL_MUSIC_KEY, "Local Music") },
+                    onHide = { DesktopSidebarVisibility.hide(LOCAL_MUSIC_KEY, localMusicLabel) },
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -5315,7 +5337,7 @@ private fun DesktopSidebar(
                 if (visibleAccount.isEmpty() && visibleLocal.isEmpty()) {
                     item {
                         Text(
-                            "Your playlists will appear here",
+                            DesktopStrings["d_your_playlists_will_appear_here", "Your playlists will appear here"],
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
                             color = DesktopSecondary.copy(alpha = 0.68f),
                             style = MaterialTheme.typography.bodySmall,
@@ -5328,7 +5350,7 @@ private fun DesktopSidebar(
             if (hiddenSidebar.isNotEmpty()) {
                 DesktopSidebarRestoreRow(hiddenSidebar)
             }
-            DesktopSidebarItem(Icons.Rounded.Settings, "Settings", settingsOpen) {
+            DesktopSidebarItem(Icons.Rounded.Settings, DesktopStrings["settings", "Settings"], settingsOpen) {
                 onOpenSettings()
             }
         }
@@ -5503,10 +5525,10 @@ private fun DesktopFloatingNavigation(
     onDestinationSelected: (DesktopDestination) -> Unit,
 ) {
     val tabs = listOf(
-        DesktopDestination.LISTEN_NOW to (LayaIcons.Play to "Play"),
-        DesktopDestination.EXPLORE to (LayaIcons.Explore to "Explore"),
-        DesktopDestination.LIBRARY to (LayaIcons.Library to "Library"),
-        DesktopDestination.SEARCH to (LayaIcons.Search to "Search"),
+        DesktopDestination.LISTEN_NOW to (LayaIcons.Play to DesktopStrings["home", "Home"]),
+        DesktopDestination.EXPLORE to (LayaIcons.Explore to DesktopStrings["explore", "Explore"]),
+        DesktopDestination.LIBRARY to (LayaIcons.Library to DesktopStrings["library", "Library"]),
+        DesktopDestination.SEARCH to (LayaIcons.Search to DesktopStrings["d_search", "Search"]),
     )
     val selected = tabs.firstOrNull { it.first == destination }?.first ?: DesktopDestination.LIBRARY
     val shape = RoundedCornerShape(percent = 50)
@@ -6582,7 +6604,7 @@ private fun DesktopSettingsScreen(
                         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                             Text(DesktopStrings["crossfade", "Crossfade"], style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                if (crossfadeSeconds == 0) "Off" else "${crossfadeSeconds}s",
+                                if (crossfadeSeconds == 0) DesktopStrings["d_off", "Off"] else "${crossfadeSeconds}s",
                                 color = DesktopSecondary,
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -6734,7 +6756,7 @@ private fun DesktopSettingsScreen(
                     SettingsRow(
                         LayaIcons.Repeat,
                         DesktopStrings["d_repeat", "Repeat"],
-                        "${repeatMode.label()} · Tap to change",
+                        "${repeatMode.label()} · ${DesktopStrings["d_tap_to_change", "Tap to change"]}",
                     ) { onRepeatModeChange(repeatMode.next()) }
                     SettingsRow(
                         Icons.Rounded.Tune,
@@ -6752,11 +6774,11 @@ private fun DesktopSettingsScreen(
                     }
                     SettingsRow(
                         Icons.Rounded.Bedtime,
-                        "Sleep timer",
+                        DesktopStrings["sleep_timer", "Sleep timer"],
                         when {
-                            sleepRemainingMs != null -> "${formatSleepTimer(sleepRemainingMs)} until playback pauses"
-                            sleepAfterTrack -> "Pausing when this song ends"
-                            else -> "Pause playback after a while"
+                            sleepRemainingMs != null -> DesktopStrings.format("d_sleep_remaining", formatSleepTimer(sleepRemainingMs), fallback = "${formatSleepTimer(sleepRemainingMs)} until playback pauses")
+                            sleepAfterTrack -> DesktopStrings["d_pausing_when_this_song_ends", "Pausing when this song ends"]
+                            else -> DesktopStrings["d_sleep_timer_subtitle", "Pause playback after a while"]
                         },
                     ) { onSleepTimerCycle() }
                 }
@@ -6807,7 +6829,7 @@ private fun DesktopSettingsScreen(
                         DropdownMenu(languageMenuOpen, onDismissRequest = { languageMenuOpen = false }) {
                             DesktopStrings.available.forEach { language ->
                                 DropdownMenuItem(
-                                    text = { Text(language.label) },
+                                    text = { Text(language.displayLabel()) },
                                     trailingIcon = if (language.tag == chosen) {
                                         { Icon(LayaIcons.Check, contentDescription = null) }
                                     } else {
@@ -6854,17 +6876,17 @@ private fun DesktopSettingsScreen(
                     }
                     SettingsRow(
                         Icons.Rounded.DeleteSweep,
-                        "Clear song cache",
-                        cleared ?: "Frees space used by downloaded audio",
+                        DesktopStrings["clear_song_cache", "Clear song cache"],
+                        cleared ?: DesktopStrings["clear_song_cache_subtitle", "Frees space used by downloaded audio"],
                     ) {
                         DesktopMediaCache.clear()
-                        cleared = "Song cache cleared"
+                        cleared = DesktopStrings["song_cache_cleared", "Song cache cleared"]
                     }
                     var imagesCleared by remember { mutableStateOf(false) }
                     SettingsRow(
                         Icons.Rounded.DeleteSweep,
-                        "Clear image cache",
-                        if (imagesCleared) "Image cache cleared" else "Frees space used by album artwork",
+                        DesktopStrings["clear_image_cache", "Clear image cache"],
+                        if (imagesCleared) DesktopStrings["image_cache_cleared", "Image cache cleared"] else DesktopStrings["clear_image_cache_subtitle", "Frees space used by album artwork"],
                     ) {
                         DesktopArtworkCache.clear()
                         DesktopSignatureImages.clear()
@@ -6877,7 +6899,7 @@ private fun DesktopSettingsScreen(
                     var folderLabel by remember { mutableStateOf(DesktopLocalMusic.folderLabel()) }
                     SettingsRow(
                         Icons.Rounded.Folder,
-                        "Local music folder",
+                        DesktopStrings["local_music_folder", "Local music folder"],
                         folderLabel,
                     ) {
                         onChooseLocalMusicFolder { folderLabel = DesktopLocalMusic.folderLabel() }
@@ -7207,7 +7229,11 @@ private fun DesktopSettingsScreen(
                         Modifier.fillMaxWidth().padding(vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        listOf("STANDARD" to "Standard", "HIGH" to "High", "LOSSLESS" to "Lossless").forEach { (value, label) ->
+                        listOf(
+                            "STANDARD" to DesktopStrings["d_quality_standard", "Standard"],
+                            "HIGH" to DesktopStrings["d_quality_high", "High"],
+                            "LOSSLESS" to DesktopStrings["d_quality_lossless", "Lossless"],
+                        ).forEach { (value, label) ->
                             FilterChip(
                                 colors = desktopChipColors(),
                                 selected = downloadQuality == value,
@@ -7269,7 +7295,7 @@ private fun DesktopSettingsScreen(
                     // One entry point, and it creates an addon.
                     SettingsRow(
                         LayaIcons.Plus,
-                        "Add a source",
+                        DesktopStrings["d_add_a_source", "Add a source"],
                         DesktopSourceKind.ADDON.detail,
                     ) {
                         editingSource = DesktopSourceConfig(

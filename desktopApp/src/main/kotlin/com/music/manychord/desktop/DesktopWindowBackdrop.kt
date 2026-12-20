@@ -7,11 +7,15 @@ import kotlinx.coroutines.flow.StateFlow
 internal enum class DesktopBackdrop(
     /** What [DesktopWindowsFrame.setBackdrop] takes: DWM's DWMSBT_* value, or 0 for none. */
     val nativeKind: Int,
-    val label: String,
+    private val labelKey: String,
+    private val defaultLabel: String,
 ) {
-    OFF(0, "Off"),
-    MICA(2, "Mica"),
-    ACRYLIC(3, "Acrylic"),
+    OFF(0, "d_off", "Off"),
+    MICA(2, "d_backdrop_mica", "Mica"),
+    ACRYLIC(3, "d_backdrop_acrylic", "Acrylic"),
+    ;
+
+    val label: String get() = DesktopStrings[labelKey, defaultLabel]
 }
 
 /**

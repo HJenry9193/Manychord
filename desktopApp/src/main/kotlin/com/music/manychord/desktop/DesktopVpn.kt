@@ -68,7 +68,7 @@ internal object DesktopVpn {
 
     val appWideRunning: Boolean get() = appWideSession != null
 
-    private fun savedProfile(): String? = persistence.string(KEY_PROFILE)?.takeIf { it.isNotBlank() }
+    private fun savedProfile(): String? = persistence.string(KEY_PROFILE).takeIf { it.isNotBlank() }
 
     fun hasProfile(): Boolean = savedProfile() != null
 
@@ -260,6 +260,12 @@ internal object DesktopLoginProxy : ProxySelector() {
 
     fun deactivate() {
         proxy = null
+    }
+
+    /** Returns `http://127.0.0.1:<port>` while the local WireGuard CONNECT proxy is active, for FFmpeg's `http_proxy` option. */
+    fun activeHttpProxyUrl(): String? {
+        val addr = proxy?.address() as? InetSocketAddress ?: return null
+        return "http://${addr.hostString}:${addr.port}"
     }
 
     override fun select(uri: URI?): List<Proxy> {

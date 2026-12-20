@@ -335,11 +335,14 @@ class DesktopPlaybackEngine(
      * A source that cannot actually be decoded is struck off and the track asked for again, once.
      */
     private fun retryAfterFailure(song: Song, playWhenReady: Boolean, stream: DesktopStream, failure: Throwable) {
+        // If YouTube's single InnerTubeX profile URL failed mid-open, StreamResolver.onPlaybackRefused
+        // already excluded that profile — retry YouTube once with its next client profile before giving up!
         if (retryingSongId != song.videoId) {
             retryingSongId = song.videoId
             DesktopTrackLog.log("could not decode '${song.title}' from ${DesktopMusicSources.sourceNameFor(stream)}: ${failure.message}")
-            stream.sourceId?.let { refusedSources[song.videoId] = it }
-            loadInternal(song, playWhenReady, excludedSourceId = stream.sourceId, priorFailure = failure)
+            val excludeSource = stream.sourceId?.takeIf { it != "youtube" }
+            excludeSource?.let { refusedSources[song.videoId] = it }
+            loadInternal(song, playWhenReady, excludedSourceId = excludeSource, priorFailure = failure)
         } else {
             _state.value = DesktopPlaybackState(
                 song = song,

@@ -68,8 +68,32 @@ class DesktopStringsTest {
 
     @Test
     fun `a key that exists comes back from the catalogue rather than the fallback`() {
-        // The fallback is deliberately wrong, so a pass proves the catalogue was read.
-        assertEquals("Settings", DesktopStrings["settings", "WRONG"])
+        val before = DesktopStrings.language.value
+        try {
+            // Startup catalogue must never be empty (regression guard against init-order NPE).
+            assertNotEquals("WRONG", DesktopStrings["settings", "WRONG"])
+            DesktopStrings.setLanguage("en")
+            // The fallback is deliberately wrong, so a pass proves the catalogue was read.
+            assertEquals("Settings", DesktopStrings["settings", "WRONG"])
+        } finally {
+            DesktopStrings.setLanguage(before)
+        }
+    }
+
+    @Test
+    fun `switching to Korean translates shared and desktop strings and updates JVM locale`() {
+        val before = DesktopStrings.language.value
+        try {
+            DesktopStrings.setLanguage("ko")
+            assertEquals("ko", DesktopStrings.resolvedTag())
+            assertEquals("ko", java.util.Locale.getDefault().language)
+            assertEquals("설정", DesktopStrings["settings", "Settings"])
+            assertEquals("보관함", DesktopStrings["library", "Library"])
+            assertEquals("창 재질", DesktopStrings["d_window_material", "Window material"])
+            assertEquals("한국어", DesktopStrings.languageLabel())
+        } finally {
+            DesktopStrings.setLanguage(before)
+        }
     }
 
     @Test
@@ -146,7 +170,10 @@ class DesktopStringsTest {
         val before = DesktopStrings.language.value
         try {
             DesktopStrings.setLanguage("")
-            assertEquals("System default", DesktopStrings.languageLabel())
+            assertEquals(
+                DesktopStrings["d_system_default", "System default"],
+                DesktopStrings.languageLabel(),
+            )
             DesktopStrings.setLanguage("fr")
             assertEquals("Français", DesktopStrings.languageLabel())
         } finally {
