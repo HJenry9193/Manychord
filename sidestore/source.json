@@ -20,6 +20,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.51",
+          "buildVersion": "52",
+          "date": "2026-12-21T12:37:35Z",
+          "localizedDescription": "**Full Changelog**: https://github.com/HJenry9193/Manychord/compare/v1.0.50...v1.0.51\n\n**Full Changelog**: https://github.com/HJenry9193/Manychord/compare/v1.0.50...v1.0.51\n\n**Full Changelog**: https://github.com/HJenry9193/Manychord/compare/v1.0.50...v1.0.51\n\n**Full Changelog**: https://github.com/HJenry9193/Manychord/compare/v1.0.50...v1.0.51",
+          "downloadURL": "https://github.com/HJenry9193/Manychord/releases/download/v1.0.51/Manychord-1.0.51-ios.ipa",
+          "size": 99989490,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.48",
           "buildVersion": "49",
           "date": "2026-12-21T06:37:13Z",
