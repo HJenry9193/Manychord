@@ -33,7 +33,9 @@ import platform.Foundation.writeToFile
 import platform.UIKit.UIApplication
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
+import platform.UniformTypeIdentifiers.UTTypeData
 import platform.UniformTypeIdentifiers.UTTypeJSON
+import platform.UniformTypeIdentifiers.UTTypePlainText
 import platform.darwin.NSObject
 
 /**
@@ -88,43 +90,90 @@ internal fun rememberIosBackup(
                 }
             },
             import = {
-                var top = UIApplication.sharedApplication.keyWindow?.rootViewController
-                while (top?.presentedViewController != null) top = top?.presentedViewController
-                if (top != null) {
-                    val picker = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeJSON), asCopy = true)
-                    val delegate = BackupDocumentDelegate { url ->
-                        pickerHolder.active = null
-                        if (url == null) return@BackupDocumentDelegate
-                        scope.launch {
-                            val outcome = withContext(Dispatchers.Default) {
-                                runCatching {
-                                    val accessed = url.startAccessingSecurityScopedResource()
-                                    try {
-                                        val data = NSData.dataWithContentsOfURL(url) ?: error("Couldn't read backup file")
-                                        val len = data.length.toInt()
-                                        val bytes = if (len == 0) ByteArray(0) else data.bytes?.readBytes(len) ?: error("Couldn't read backup file")
-                                        BackupPayload.decodeAndApply(bytes.decodeToString()) {
-                                            IosSearchHistory.reload()
-                                        }
-                                    } finally {
-                                        if (accessed) url.stopAccessingSecurityScopedResource()
-                                    }
+                val applyJsonText: (String) -> Unit = { jsonText ->
+                    scope.launch {
+                        val outcome = withContext(Dispatchers.Default) {
+                            runCatching {
+                                val normalized = jsonText.removePrefix("\uFEFF")
+                                BackupPayload.decodeAndApply(normalized) {
+                                    IosSearchHistory.reload()
                                 }
-                            }
-                            outcome.onSuccess { summary ->
-                                val msg = withContext(Dispatchers.Default) {
-                                    getString(Res.string.backup_imported_months, summary.months, summary.settings)
-                                }
-                                currentImported.value(msg)
-                            }.onFailure { e ->
-                                val fallback = withContext(Dispatchers.Default) { getString(Res.string.something_went_wrong) }
-                                currentImported.value(e.message ?: fallback)
                             }
                         }
+                        outcome.onSuccess { summary ->
+                            val msg = withContext(Dispatchers.Default) {
+                                getString(Res.string.backup_imported_months, summary.months, summary.settings)
+                            }
+                            currentImported.value(msg)
+                            IosPlayerHost.showMessage(msg)
+                        }.onFailure { e ->
+                            val fallback = withContext(Dispatchers.Default) { getString(Res.string.something_went_wrong) }
+                            val msg = e.message ?: fallback
+                            currentImported.value(msg)
+                            IosPlayerHost.showMessage(msg)
+                        }
                     }
-                    pickerHolder.active = delegate
-                    picker.delegate = delegate
-                    top.presentViewController(picker, animated = true, completion = null)
+                }
+                val nativeHost = IosNative.host
+                if (nativeHost != null) {
+                    nativeHost.pickBackupJson(
+                        object : IosBackupPickerCallback {
+                            override fun onPicked(json: String) = applyJsonText(json)
+                            override fun onCancelled() {}
+                            override fun onFailed(reason: String) {
+                                scope.launch {
+                                    val fallback = withContext(Dispatchers.Default) { getString(Res.string.something_went_wrong) }
+                                    val msg = reason.ifBlank { fallback }
+                                    currentImported.value(msg)
+                                    IosPlayerHost.showMessage(msg)
+                                }
+                            }
+                        },
+                    )
+                } else {
+                    val top = topIosPresenter()
+                    if (top != null) {
+                        val picker = UIDocumentPickerViewController(
+                            forOpeningContentTypes = listOf(UTTypeJSON, UTTypePlainText, UTTypeData),
+                            asCopy = true,
+                        )
+                        val delegate = BackupDocumentDelegate { url ->
+                            pickerHolder.active = null
+                            if (url == null) return@BackupDocumentDelegate
+                            scope.launch {
+                                val readResult = withContext(Dispatchers.Default) {
+                                    runCatching {
+                                        val accessed = url.startAccessingSecurityScopedResource()
+                                        try {
+                                            val data = NSData.dataWithContentsOfURL(url) ?: error("Couldn't read backup file")
+                                            val len = data.length.toInt()
+                                            val bytes = if (len == 0) ByteArray(0) else data.bytes?.readBytes(len) ?: error("Couldn't read backup file")
+                                            bytes.decodeToString()
+                                        } finally {
+                                            if (accessed) url.stopAccessingSecurityScopedResource()
+                                        }
+                                    }
+                                }
+                                readResult.onSuccess(applyJsonText).onFailure { e ->
+                                    val fallback = withContext(Dispatchers.Default) { getString(Res.string.something_went_wrong) }
+                                    val msg = e.message ?: fallback
+                                    currentImported.value(msg)
+                                    IosPlayerHost.showMessage(msg)
+                                }
+                            }
+                        }
+                        pickerHolder.active = delegate
+                        picker.delegate = delegate
+                        picker.popoverPresentationController?.sourceView = top.view
+                        picker.popoverPresentationController?.sourceRect = top.view.bounds
+                        top.presentViewController(picker, animated = true, completion = null)
+                    } else {
+                        scope.launch {
+                            val fallback = withContext(Dispatchers.Default) { getString(Res.string.something_went_wrong) }
+                            currentImported.value(fallback)
+                            IosPlayerHost.showMessage(fallback)
+                        }
+                    }
                 }
             },
         )

@@ -1150,7 +1150,7 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
                         val ko = com.music.manychord.data.settings.IosCustomization.language.value == "ko"
                         val why = it.message?.takeIf { m -> m.isNotBlank() }
                         IosPlayerHost.showMessage(
-                            if (ko) "'${song.title}'은(는) 재생할 수 없어요" + (why?.let { w -> ": $w" } ?: "")
+                            if (ko) "'${song.title}' 곡을 재생할 수 없습니다" + (why?.let { w -> ": $w" } ?: "")
                             else "Can't play ${song.title}" + (why?.let { w -> ": $w" } ?: ""),
                         )
                     } else recover(song, it.message ?: "resolve failed", 0)

@@ -1,12 +1,14 @@
 import AVFoundation
 import LayaKit
 import UIKit
+import UniformTypeIdentifiers
 import WebKit
 
 /// Proxy UI stays native; the same transport core configures Ktor's NSURLSessions and downloads.
 final class CustomizationNative: NSObject, IosCustomizationNative {
     private let launchProxySettings = UserDefaults.standard.dictionary(forKey: "LayaWireGuard") ?? [:]
     private var symbolPNGs: [String: String] = [:]
+    private var activeDocumentDelegate: BackupJsonDocumentDelegate?
 
     func outputSymbol() -> String {
         let name = AVAudioSession.sharedInstance().currentRoute.outputs.first?.portName.lowercased() ?? ""
@@ -52,10 +54,66 @@ final class CustomizationNative: NSObject, IosCustomizationNative {
             let controller = YTMUWGSettingsController()
             controller.navigationItem.rightBarButtonItem = UIBarButtonItem(
                 systemItem: .done, primaryAction: UIAction { [weak controller] _ in controller?.dismiss(animated: true) })
-            var presenter = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                .flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController
-            while let next = presenter?.presentedViewController { presenter = next }
+            let presenter = StatusBarHost.topPresenter()?.presenter
             presenter?.present(UINavigationController(rootViewController: controller), animated: true)
+        }
+    }
+
+    func pickBackupJson(callback: IosBackupPickerCallback) {
+        presentBackupPicker(callback: callback, attempt: 0)
+    }
+
+    private func presentBackupPicker(callback: IosBackupPickerCallback, attempt: Int) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else {
+                callback.onFailed(reason: "Document picker unavailable")
+                return
+            }
+            guard let resolved = StatusBarHost.topPresenter() else {
+                if attempt < 12 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                        self.presentBackupPicker(callback: callback, attempt: attempt + 1)
+                    }
+                } else {
+                    callback.onFailed(reason: "Could not find active window")
+                }
+                return
+            }
+            if resolved.hasDismissingModal && attempt < 12 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                    self.presentBackupPicker(callback: callback, attempt: attempt + 1)
+                }
+                return
+            }
+            let presenter = resolved.presenter
+            let types: [UTType] = [.json, .plainText, .text, .data]
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+            picker.allowsMultipleSelection = false
+            picker.modalPresentationStyle = .formSheet
+            if let pop = picker.popoverPresentationController {
+                pop.sourceView = presenter.view
+                pop.sourceRect = CGRect(
+                    x: presenter.view.bounds.midX,
+                    y: presenter.view.bounds.midY,
+                    width: 1,
+                    height: 1
+                )
+                pop.permittedArrowDirections = []
+            }
+            let delegate = BackupJsonDocumentDelegate { [weak self] result in
+                self?.activeDocumentDelegate = nil
+                switch result {
+                case .picked(let text):
+                    callback.onPicked(json: text)
+                case .cancelled:
+                    callback.onCancelled()
+                case .failed(let message):
+                    callback.onFailed(reason: message)
+                }
+            }
+            self.activeDocumentDelegate = delegate
+            picker.delegate = delegate
+            presenter.present(picker, animated: true)
         }
     }
 
@@ -92,5 +150,59 @@ final class CarScreenAwake {
         let car = AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .carAudio }
             || UIScreen.screens.contains { $0.traitCollection.userInterfaceIdiom == .carPlay }
         IosScreenAwake.shared.car(keep: enabled && car && UIApplication.shared.applicationState == .active)
+    }
+}
+
+private final class BackupJsonDocumentDelegate: NSObject, UIDocumentPickerDelegate {
+    enum Outcome {
+        case picked(String)
+        case cancelled
+        case failed(String)
+    }
+
+    private let onFinish: (Outcome) -> Void
+    private var completed = false
+
+    init(onFinish: @escaping (Outcome) -> Void) {
+        self.onFinish = onFinish
+    }
+
+    private func deliver(_ outcome: Outcome) {
+        DispatchQueue.main.async {
+            guard !self.completed else { return }
+            self.completed = true
+            self.onFinish(outcome)
+        }
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first else {
+            deliver(.cancelled)
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+                let path = url.path
+                if path.hasPrefix(NSTemporaryDirectory()) || path.contains("/tmp/") || path.contains("-Inbox/") {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+            do {
+                let data = try Data(contentsOf: url)
+                let decoded = String(data: data, encoding: .utf8)
+                    ?? String(data: data, encoding: .utf16)
+                    ?? String(decoding: data, as: UTF8.self)
+                let cleaned = decoded.hasPrefix("\u{FEFF}") ? String(decoded.dropFirst()) : decoded
+                self.deliver(.picked(cleaned))
+            } catch {
+                self.deliver(.failed(error.localizedDescription))
+            }
+        }
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        deliver(.cancelled)
     }
 }

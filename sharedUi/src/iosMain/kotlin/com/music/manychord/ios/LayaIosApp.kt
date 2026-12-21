@@ -1201,7 +1201,7 @@ fun LayaIosApp(engine: AudioEngine, onStatusBarLight: (Boolean) -> Unit = {}) {
                                                 onAppLanguage = { showLanguage = true },
                                                 onPlayerPreferences = { stack = stack + IosPage.Customization },
                                                 playerPreferencesSubtitle = iosText(
-                                                    "가사, 하단 버튼, 다운로드 및 CarPlay",
+                                                    "가사, 하단 버튼, 다운로드, CarPlay",
                                                     "Lyrics, buttons, downloads and CarPlay",
                                                 ),
                                                 onHomeLayout = { stack = stack + IosPage.HomeLayout },
@@ -1791,7 +1791,7 @@ fun LayaIosApp(engine: AudioEngine, onStatusBarLight: (Boolean) -> Unit = {}) {
                     if (showLanguage) IosLanguagePicker { showLanguage = false }
                     menuSong?.let { held ->
                         val pinnedOriginals by IosOriginalVersion.pinned.collectAsState()
-                        val logShareError = iosText("재생 로그를 공유할 수 없어요", "Could not share the playback log")
+                        val logShareError = iosText("재생 로그를 공유할 수 없습니다", "Could not share the playback log")
                         // As Android's menu: a row from search, recents or a feed is looked up as the menu opens.
                         var menuLinks by remember(held.videoId) { mutableStateOf<Song?>(null) }
                         LaunchedEffect(held.videoId) {

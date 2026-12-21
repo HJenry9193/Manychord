@@ -237,7 +237,7 @@ internal fun DesktopVpnDialog(onDismiss: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             Text(
                 vpnText(
-                    "참고: 터널이 켜져 있는 동안 이 컴퓨터 안의 127.0.0.1 주소에서 터널이 열려 있고, 같은 로컬 네트워크 주소와 http 연결 및 zarz.moe 인증 브로커는 터널을 거치지 않습니다.",
+                    "참고: 터널이 켜져 있으면 이 컴퓨터 내부(127.0.0.1)에만 프록시가 열리며 로컬 네트워크와 일반 HTTP 연결, zarz.moe 인증 브로커는 터널을 거치지 않습니다.",
                     "Note: while the tunnel is up it listens on 127.0.0.1 on this computer. Local-network addresses, plain http connections, and the zarz.moe auth broker do not go through it.",
                 ),
                 style = MaterialTheme.typography.bodySmall,

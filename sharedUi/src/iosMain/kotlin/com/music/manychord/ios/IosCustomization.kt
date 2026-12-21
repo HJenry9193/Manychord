@@ -18,6 +18,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import platform.WebKit.WKWebsiteDataStore
 
+/** Callback for native iOS JSON backup file selection (`UIDocumentPickerViewController`). */
+interface IosBackupPickerCallback {
+    fun onPicked(json: String)
+    fun onCancelled()
+    fun onFailed(reason: String)
+}
+
 /** Native capabilities supplied before the first Kotlin view or request is created. */
 interface IosCustomizationNative {
     fun outputSymbol(): String
@@ -33,6 +40,10 @@ interface IosCustomizationNative {
     fun setCarScreenOn(enabled: Boolean)
     /** The Now Playing to app association's state, appended to Copy log (#27). */
     fun nowPlayingDiagnostics(): String
+    /** Opens the native iOS document picker for a JSON backup file and delivers its UTF-8 text. */
+    fun pickBackupJson(callback: IosBackupPickerCallback) {
+        callback.onFailed("Document picker unavailable")
+    }
 }
 
 object IosNative {
@@ -150,7 +161,7 @@ internal fun IosCustomizationScreen(bottom: androidx.compose.ui.unit.Dp) {
             SettingsRow(
                 title = iosText("단어 싱크 우선", "Prioritize word-sync lyrics"),
                 subtitle = iosText(
-                    "단어 싱크 가사가 아니면 계속 찾고, 없으면 가장 우선순위인 제공자의 가사를 가져옵니다",
+                    "단어 싱크 가사를 우선 찾고 없으면 가장 위에 있는 제공자의 가사를 가져옵니다",
                     "Keep searching for word-by-word lyrics; fall back to the highest-priority provider if none exist",
                 ),
                 onClick = { AppSettings.setPrioritizeSyllableSync(!prioritizeSyllableSync) },

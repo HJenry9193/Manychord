@@ -4,14 +4,14 @@
     <string name="d_about_artist">아티스트 정보</string>
     <string name="d_account">계정</string>
     <string name="d_addon_url">애드온 URL</string>
-    <string name="d_an_addon_server">애드온 서버 — Manychord가 일반 HTTP로 요청하며 코드를 실행하지 않습니다. 호환 모듈 인덱스도 사용할 수 있습니다.</string>
+    <string name="d_an_addon_server">애드온 서버입니다. 일반 HTTP로만 곡을 요청하고 코드는 실행하지 않으며 호환 모듈 인덱스도 쓸 수 있습니다.</string>
     <string name="d_animated_canvas">움직이는 캔버스</string>
     <string name="d_artists_songs_albums_playlists">아티스트, 곡, 앨범, 재생목록</string>
     <string name="d_autoplay_wont_suggest_a_song_already_played_or_suggested">이번 세션에서 이미 재생했거나 추천한 곡은 자동 재생에서 제외합니다</string>
     <string name="d_available_offline">오프라인 재생 가능</string>
     <string name="d_back_to_explore">탐색으로 돌아가기</string>
-    <string name="d_laya_is_free_software_and_so_is_everything_it_is_bui">Manychord는 무료 소프트웨어이며, 사용된 모든 오픈소스 구성 요소도 동일합니다.</string>
-    <string name="d_laya_youtube_music_session">Manychord — YouTube Music 세션</string>
+    <string name="d_laya_is_free_software_and_so_is_everything_it_is_bui">Manychord와 그 기반이 되는 모든 오픈소스 구성 요소는 자유롭게 쓸 수 있는 무료 소프트웨어입니다.</string>
+    <string name="d_laya_youtube_music_session">Manychord · YouTube Music 세션</string>
     <string name="d_blur_unfocused_lyrics">초점 밖 가사 흐리게</string>
     <string name="d_choose_something_to_play">재생할 음악을 선택하세요</string>
     <string name="d_close_player">플레이어 닫기</string>
@@ -19,7 +19,7 @@
     <string name="d_closing_the_window_leaves_laya_in_the_tray_instead_o">창을 닫아도 앱을 종료하지 않고 시스템 트레이에 유지합니다</string>
     <string name="d_continue_playing">계속 재생</string>
     <string name="d_custom_module">사용자 지정 모듈</string>
-    <string name="d_discord_rich_presence_last_fm_and_listenbrainz">Discord 활동 공유, Last.fm 및 ListenBrainz</string>
+    <string name="d_discord_rich_presence_last_fm_and_listenbrainz">Discord 활동 공유, Last.fm, ListenBrainz</string>
     <string name="d_dont_repeat_songs_in_current_session">현재 세션에서 곡 반복 안 함</string>
     <string name="d_downloaded_songs_will_appear_here">다운로드한 곡이 여기에 표시됩니다.</string>
     <string name="d_end_of_this_track">이 곡이 끝나면</string>
@@ -29,7 +29,7 @@
     <string name="d_google_signs_in_inside_a_browser">Google 로그인은 브라우저에서 진행됩니다. 이미 로그인된 브라우저를 선택하면 Manychord가 해당 세션을 사용합니다.</string>
     <string name="d_keep_playing_when_closed">창을 닫아도 계속 재생</string>
     <string name="d_keep_the_music_going_with_similar_songs">비슷한 곡으로 음악을 계속 재생합니다</string>
-    <string name="d_keeps_the_spotlight_on_the_current_line">현재 부르는 가사 줄에 집중할 수 있게 합니다</string>
+    <string name="d_keeps_the_spotlight_on_the_current_line">지금 나오는 가사 줄에 집중할 수 있게 나머지를 흐리게 합니다</string>
     <string name="d_listening_shape">감상 패턴</string>
     <string name="d_looking_for_browsers">브라우저를 찾는 중…</string>
     <string name="d_lyrics_aren_t_available_for_this_song">이 곡의 가사를 찾을 수 없습니다</string>
@@ -40,10 +40,10 @@
     <string name="d_music">음악</string>
     <string name="d_my_music_source">내 음악 소스</string>
     <string name="d_name_optional">이름 (선택)</string>
-    <string name="d_new_music_moods_and_discoveries">새 음악, 분위기 및 추천</string>
+    <string name="d_new_music_moods_and_discoveries">신곡, 분위기별 추천, 새로운 발견</string>
     <string name="d_no_browser_profile_was_found_on_this_machine">이 컴퓨터에서 브라우저 프로필을 찾을 수 없습니다.</string>
     <string name="d_no_downloads">다운로드 없음</string>
-    <string name="d_nobody_is_signed_in">로그인되어 있지 않습니다. 보관함, 재생목록 및 기록을 보려면 YouTube Music 계정이 필요합니다.</string>
+    <string name="d_nobody_is_signed_in">아직 로그인하지 않았습니다. 보관함과 재생목록, 감상 기록을 불러오려면 YouTube Music 계정이 필요합니다.</string>
     <string name="d_open_listenbrainz">ListenBrainz 열기</string>
     <string name="d_output_precision">출력 정밀도</string>
     <string name="d_paste_a_cookie_instead">대신 쿠키 붙여넣기</string>
@@ -64,7 +64,7 @@
     <string name="d_sign_in_to_last_fm">Last.fm에 로그인</string>
     <string name="d_song">곡</string>
     <string name="d_sort_library">보관함 정렬</string>
-    <string name="d_sources_are_tried_in_this_order">위에서부터 순서대로 가사를 찾습니다. 드래그하여 순서를 변경하세요. 단어 싱크 우선이 꺼져 있으면 가장 먼저 찾은 소스를 사용합니다.</string>
+    <string name="d_sources_are_tried_in_this_order">위에서부터 차례대로 가사를 찾습니다. 드래그해 순서를 바꿀 수 있으며 단어 싱크 우선이 꺼져 있으면 가장 먼저 찾은 가사를 바로 씁니다.</string>
     <string name="d_there_s_no_music_in_the_queue">대기열에 음악이 없습니다.</string>
     <string name="d_third_party_licenses">오픈소스 라이선스</string>
     <string name="d_this_track_is_not_from_youtube_music_so_it_can_only_go_i">YouTube Music 곡이 아니므로 로컬 재생목록에만 추가할 수 있습니다.</string>
@@ -95,7 +95,7 @@
     <string name="d_voice_search_language_auto">자동</string>
     <string name="d_voice_download">다운로드 (%1$s MB)</string>
     <string name="d_voice_downloading">다운로드 중 %1$s%%</string>
-    <string name="d_voice_download_failed">다운로드 실패, 다시 시도하세요</string>
+    <string name="d_voice_download_failed">다운로드하지 못했습니다. 다시 시도해 주세요</string>
     <string name="audio_output">오디오 출력</string>
     <string name="automix_on_skip">건너뛸 때 오토믹스</string>
     <string name="automix_on_skip_subtitle">다음 곡으로 넘길 때 바로 끊지 않고 약 15초 동안 자연스럽게 믹스합니다</string>
@@ -129,7 +129,7 @@
     <string name="d_quality_high">높음</string>
     <string name="d_quality_high_detail">JioSaavn 최대 320kbps, 없을 시 YouTube 재생</string>
     <string name="d_quality_lossless">무손실</string>
-    <string name="d_quality_lossless_detail">활성화된 무손실 소스 + JioSaavn, 가능한 경우 비트 퍼펙트 재생</string>
+    <string name="d_quality_lossless_detail">켜져 있는 무손실 소스와 JioSaavn을 사용하며 지원 시 비트 퍼펙트로 재생</string>
     <string name="d_backdrop_mica">Mica</string>
     <string name="d_backdrop_acrylic">아크릴</string>
     <string name="d_ambient_backdrop">앨범 아트 배경 광채</string>
@@ -194,7 +194,7 @@
     <string name="reverb">리버브</string>
     <string name="reverb_subtitle">방, 홀 또는 플레이트 공간감을 더합니다</string>
     <string name="show_audio_quality">음질 정보 표시</string>
-    <string name="show_audio_quality_subtitle">활동 카드에 Hi-Res, 무손실 및 Dolby 사양을 표시합니다</string>
+    <string name="show_audio_quality_subtitle">활동 카드에 Hi-Res, 무손실, Dolby 사양을 표시합니다</string>
     <string name="sing_along">싱어롱</string>
     <string name="spotify_import_language_hint">예: 한국어, 영어, 일본어…</string>
     <string name="spotify_import_language_preference">선호 언어</string>

@@ -91,21 +91,21 @@ fun SharedLyricsSourcesDialog(
     val isKo = appLanguageTag().startsWith("ko", ignoreCase = true)
 
     val orderDescription = if (isKo) {
-        "위에서부터 순서대로 가사를 찾습니다. 드래그하여 우선순위를 변경하세요. 단어 싱크 우선이 꺼져 있으면 가사를 찾은 첫 번째 제공자를 사용합니다."
+        "위에서부터 차례대로 가사를 찾습니다. 드래그해 순서를 바꿀 수 있으며 단어 싱크 우선이 꺼져 있으면 가장 먼저 찾은 가사를 바로 씁니다."
     } else {
         "Sources are tried in this order. Drag to reorder them. The first source with lyrics wins unless word-sync lyrics are prioritized."
     }
     val wordSyncTitle = if (isKo) "단어 싱크 우선" else "Prioritize word-sync lyrics"
     val wordSyncSubtitle = if (isKo) {
-        "줄 단위 가사를 찾아도 단어 싱크를 계속 찾고, 없으면 가장 우선순위인 제공자의 가사를 가져옵니다"
+        "줄 단위 가사를 먼저 찾아도 단어 싱크를 끝까지 찾아보고 없으면 가장 위에 있는 제공자의 가사를 가져옵니다"
     } else {
         "Keep searching for word-by-word lyrics; fall back to the highest-priority source if none exist"
     }
     val paxKeyTitle = if (isKo) "PaxSenix API 키" else "PaxSenix API key"
     val paxKeyLabel = when {
-        paxSenixApiKey.isBlank() && isKo -> "PaxSenix API 키 — 선택, 미설정"
+        paxSenixApiKey.isBlank() && isKo -> "PaxSenix API 키 · 선택 사항 (미설정)"
         paxSenixApiKey.isBlank() -> "PaxSenix API key — optional, not configured"
-        isKo -> "PaxSenix API 키 — 설정됨"
+        isKo -> "PaxSenix API 키 · 설정됨"
         else -> "PaxSenix API key — configured"
     }
     val resetLabel = if (isKo) "기본값으로 초기화" else "Reset to default"

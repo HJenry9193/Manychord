@@ -410,11 +410,31 @@ private fun DownloadRow(song: Song) {
 /** The system share sheet, presented from whatever view controller is on top. */
 internal fun shareText(text: String) { presentShare(listOf(text)) }
 
+/** Resolves the active non-dismissing foreground UIViewController across UIWindowScenes. */
+@OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+internal fun topIosPresenter(): platform.UIKit.UIViewController? {
+    val windows = UIApplication.sharedApplication.connectedScenes
+        .filterIsInstance<platform.UIKit.UIWindowScene>()
+        .flatMap { scene -> scene.windows.filterIsInstance<platform.UIKit.UIWindow>() }
+        .filter { !it.hidden && it.rootViewController != null }
+    val window = windows.firstOrNull { it.windowLevel == platform.UIKit.UIWindowLevelNormal && it.isKeyWindow() }
+        ?: windows.firstOrNull { it.windowLevel == platform.UIKit.UIWindowLevelNormal }
+        ?: windows.firstOrNull { it.isKeyWindow() }
+        ?: windows.firstOrNull()
+        ?: UIApplication.sharedApplication.keyWindow
+    var top = window?.rootViewController ?: return null
+    while (true) {
+        val next = top.presentedViewController ?: break
+        if (next.isBeingDismissed()) break
+        top = next
+    }
+    return top
+}
+
 /** [shareText] for anything the system can send: strings, file URLs (pictures). */
 @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 internal fun presentShare(items: List<Any>, onComplete: (() -> Unit)? = null): Boolean {
-    var top = UIApplication.sharedApplication.keyWindow?.rootViewController ?: return false
-    while (true) top = top.presentedViewController ?: break
+    val top = topIosPresenter() ?: return false
     val share = UIActivityViewController(items, null)
     share.popoverPresentationController?.sourceView = top.view
     share.popoverPresentationController?.sourceRect = top.view.bounds

@@ -305,8 +305,17 @@ fun SettingsScreen(
     var exportStatus by remember { mutableStateOf<String?>(null) }
     var importStatus by remember { mutableStateOf<String?>(null) }
     var confirmImport by remember { mutableStateOf(false) }
+    var pendingBackupImport by remember { mutableStateOf(false) }
     var confirmClearSongCache by remember { mutableStateOf(false) }
     val backup = host.rememberBackup(onExported = { exportStatus = it }, onImported = { importStatus = it })
+    LaunchedEffect(confirmImport, pendingBackupImport) {
+        if (!confirmImport && pendingBackupImport) {
+            pendingBackupImport = false
+            androidx.compose.runtime.withFrameNanos { }
+            kotlinx.coroutines.delay(60)
+            backup?.import()
+        }
+    }
     val version = host.versionName()
 
     // Made fresh on every pass rather than remembered: it tallies the rows
@@ -1168,7 +1177,7 @@ fun SettingsScreen(
                 }
                 val wordSyncTitle = if (isKoLocale) "단어 싱크 우선" else "Prioritize word-sync lyrics"
                 val wordSyncSubtitle = if (isKoLocale) {
-                    "단어 싱크 가사가 아니면 계속 찾고, 없으면 가장 우선순위인 제공자의 가사를 가져옵니다"
+                    "단어 싱크 가사를 우선 찾고 없으면 가장 위에 있는 제공자의 가사를 가져옵니다"
                 } else {
                     "Keep searching for word-by-word lyrics; fall back to the highest-priority provider if none exist"
                 }
@@ -1930,7 +1939,7 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     confirmImport = false
-                    backup?.import()
+                    pendingBackupImport = true
                 }) {
                     Text(stringResource(Res.string.choose_file))
                 }

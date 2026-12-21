@@ -55,7 +55,7 @@
 "WG_SAVE_CONNECTION" = "연결 방식 저장";
 "WG_SAVE_FAILED" = "저장하지 못했습니다";
 "WG_SCANNING" = "확인 중…";
-"WG_SECTION_ADVANCED" = "Advanced";
+"WG_SECTION_ADVANCED" = "고급";
 "WG_SECTION_CHECKS" = "연결 확인";
 "WG_SECTION_PROFILE" = "WireGuard 프로필";
 "WG_SECTION_RESULT" = "진단 결과";
@@ -79,7 +79,7 @@
 
 /* Siri and Shortcuts playback (LayaPlayIntents.swift) */
 "INTENT_PLAY" = "재생";
-"INTENT_PLAY_DESCRIPTION" = "Manychord를 이어서 재생하거나, 검색어와 가장 잘 맞는 곡을 재생합니다.";
+"INTENT_PLAY_DESCRIPTION" = "Manychord 재생을 이어가거나 검색어와 가장 잘 맞는 곡을 틀어줍니다.";
 "INTENT_SEARCH_PLAY" = "검색해서 재생";
 "INTENT_SEARCH_PLAY_DESCRIPTION" = "곡, 아티스트, 앨범을 검색해 가장 잘 맞는 곡을 재생합니다.";
 "INTENT_QUERY" = "검색어";

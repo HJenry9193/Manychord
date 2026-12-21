@@ -73,11 +73,13 @@ struct ComposeView: UIViewControllerRepresentable {
 
 /// Owns the status bar style for the Compose screen: light icons over dark content, dark over light.
 final class StatusBarHost: UIViewController {
+    static weak var shared: StatusBarHost?
     private weak var content: UIViewController?
     var light = true { didSet { setNeedsStatusBarAppearanceUpdate() } }
     override var preferredStatusBarStyle: UIStatusBarStyle { light ? .lightContent : .darkContent }
 
     func embed(_ child: UIViewController) {
+        Self.shared = self
         // Shows through the (non-opaque) Compose canvas while it resizes on rotation; otherwise systemBackground, white in light mode.
         view.backgroundColor = .black
         addChild(child)
@@ -86,6 +88,37 @@ final class StatusBarHost: UIViewController {
         view.addSubview(child.view)
         child.didMove(toParent: self)
         content = child
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        Self.shared = self
+    }
+
+    static func topPresenter() -> (presenter: UIViewController, hasDismissingModal: Bool)? {
+        let normalRoot: UIViewController? = {
+            if let host = Self.shared, host.viewIfLoaded?.window != nil {
+                return host
+            }
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            let sortedScenes = scenes.sorted {
+                ($0.activationState == .foregroundActive ? 0 : 1) < ($1.activationState == .foregroundActive ? 0 : 1)
+            }
+            let windows = sortedScenes.flatMap(\.windows).filter { !$0.isHidden && $0.rootViewController != nil }
+            let chosen = windows.first(where: { $0.windowLevel == .normal && $0.isKeyWindow })
+                ?? windows.first(where: { $0.windowLevel == .normal })
+                ?? windows.first(where: \.isKeyWindow)
+                ?? windows.first
+            return chosen?.rootViewController
+        }()
+        guard var current = normalRoot else { return nil }
+        while let next = current.presentedViewController {
+            if next.isBeingDismissed {
+                return (current, true)
+            }
+            current = next
+        }
+        return (current, current.isBeingDismissed)
     }
 
     override func viewDidLayoutSubviews() {
