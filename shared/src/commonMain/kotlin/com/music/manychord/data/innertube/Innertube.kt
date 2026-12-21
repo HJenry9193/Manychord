@@ -173,12 +173,12 @@ object Innertube {
      * It answers with an anti-hijacking prefix and then plain nested arrays,
      * so the id is found by shape rather than by a path that would rot.
      */
-    private suspend fun fetchVisitorData(): String? {
+    private suspend fun fetchVisitorData(): String? = kotlinx.coroutines.withTimeout(4_000L) {
         val body = client.get("https://www.youtube.com/sw.js_data") {
             header("User-Agent", WEB_USER_AGENT)
         }.bodyAsText()
         val payload = Json.parseToJsonElement(body.substringAfter("\n", body.drop(5)))
-        return findVisitorData(payload)
+        findVisitorData(payload)
     }
 
     private fun findVisitorData(element: JsonElement): String? = when (element) {

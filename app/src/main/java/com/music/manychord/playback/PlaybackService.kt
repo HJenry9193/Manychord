@@ -9369,7 +9369,7 @@ class PlaybackService : MediaLibraryService() {
          * follows restarts the same slow walk from zero, so the listener
          * waits *longer* under a tighter cap than a looser one.
          */
-        const val RESOLVE_TIMEOUT_MS = 120_000L
+        const val RESOLVE_TIMEOUT_MS = 25_000L
 
         /**
          * Cap on offering a YouTube track to a higher-ranked source.

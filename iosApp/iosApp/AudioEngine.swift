@@ -189,6 +189,7 @@ final class AVAudioEngineImpl: NSObject, AudioEngine {
     private var startAskedAt: CFTimeInterval?
     private var startupWaitingReason: String?
     private var startupCheckpointLogged = false
+    private var startupProxyChecked = false
     private var queuedStart: (item: ObjectIdentifier, at: CFTimeInterval)?
     /// When the playing deck ran dry mid-track, until it plays again.
     private var stalledAt: CFTimeInterval?
@@ -235,14 +236,24 @@ final class AVAudioEngineImpl: NSObject, AudioEngine {
     }
 
     private func logStartupCheckpoint() {
-        guard let asked = startAskedAt, let item = currentItem,
-              player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+        guard let asked = startAskedAt, let item = currentItem, item === player.currentItem,
+              seekingToMs == nil, player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
         let elapsedMs = Int((CACurrentMediaTime() - asked) * 1000)
         recordStartupWait(player, elapsedMs: elapsedMs)
-        guard elapsedMs >= 10_000, !startupCheckpointLogged else { return }
-        startupCheckpointLogged = true
-        loaders[ObjectIdentifier(item)]?.logStartupRequests(phase: "still waiting", elapsedMs: elapsedMs,
-                                                            waitingReason: startupWaitingReason ?? "unspecified", final: false)
+        if elapsedMs >= 7_000, !startupProxyChecked {
+            startupProxyChecked = true
+            if YTMUWGActiveThisLaunch() {
+                YTMUWGCheckAndRecover { _ in }
+            }
+        }
+        if elapsedMs >= 10_000, !startupCheckpointLogged {
+            startupCheckpointLogged = true
+            loaders[ObjectIdentifier(item)]?.logStartupRequests(phase: "still waiting", elapsedMs: elapsedMs,
+                                                                waitingReason: startupWaitingReason ?? "unspecified", final: false)
+        }
+        if elapsedMs >= 18_000 {
+            fail(item, message: "Startup timed out waiting for audio", httpStatus: 0)
+        }
     }
 
     // MARK: - AudioEngine
@@ -343,6 +354,7 @@ final class AVAudioEngineImpl: NSObject, AudioEngine {
         startAskedAt = CACurrentMediaTime()
         startupWaitingReason = nil
         startupCheckpointLogged = false
+        startupProxyChecked = false
         stalledAt = nil
         go()
     }

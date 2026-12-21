@@ -1135,6 +1135,7 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
         upgradeJob?.cancel()
         startJob?.cancel()
         if (IosCast.active) {
+            handing = false
             if (mixContinuation != null && queue.lastIndex - index <= 1) loadMixPage()
             return castLoad(song, fromMs, play = true)
         }
@@ -1144,7 +1145,9 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
                     if (it is kotlinx.coroutines.CancellationException) return@onFailure
                     println("IosPlayer: ${it.message ?: it}")
                     if (it is StreamResolver.PermanentlyUnplayableException) {
+                        handing = false
                         isLoading = false
+                        isPlaying = false
                         // Nothing will play it: no "upgrading quality" left on the screen while the other sources' lookup ends.
                         NerdStats.onLosslessRaceEnd(song.videoId)
                         val ko = com.music.manychord.data.settings.IosCustomization.language.value == "ko"
@@ -1445,7 +1448,7 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
 
     override fun onError(message: String, httpStatus: Int) {
         println("IosPlayer: $message ($httpStatus)")
-        val failed = song ?: run { isLoading = false; return }
+        val failed = song ?: run { handing = false; isLoading = false; return }
         // A source that failed after being picked is not asked again (Android's PlaybackFallback). The next enabled
         // source that has the track is, in the user's order, before YouTube: a picked Qobuz row whose file would not
         // download went straight to YouTube even with the track on Tidal, and to silence when YouTube had none.
@@ -1490,8 +1493,15 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
                 preResolveNext()
             }.onFailure {
                 if (it is kotlinx.coroutines.CancellationException || song?.queueEntryId != failedEntry) return@onFailure
+                handing = false
                 isLoading = false
+                isPlaying = false
+                NerdStats.onLosslessRaceEnd(failed.videoId)
                 TrackLog.w("Manychord", "fallback after $via failed (${it::class.simpleName})", about = failed.videoId)
+                val ko = com.music.manychord.data.settings.IosCustomization.language.value == "ko"
+                IosPlayerHost.showMessage(
+                    if (ko) "'${failed.title}' 곡을 재생할 수 없습니다" else "Couldn't play ${failed.title}",
+                )
             }
         }
     }
@@ -1518,10 +1528,14 @@ class IosPlayer(private val engine: AudioEngine, private val scope: CoroutineSco
         if (++recoverCount > MAX_RECOVERIES) {
             TrackLog.w("Manychord", "gave up after $MAX_RECOVERIES retries: $reason", about = failed.videoId)
             NerdStats.onLosslessRaceEnd(failed.videoId)
+            handing = false
             isLoading = false
             isPlaying = false
             pendingMs = at // Play tries again from here
-            IosPlayerHost.showMessage("Couldn't play ${failed.title}")
+            val ko = com.music.manychord.data.settings.IosCustomization.language.value == "ko"
+            IosPlayerHost.showMessage(
+                if (ko) "'${failed.title}' 곡을 재생할 수 없습니다" else "Couldn't play ${failed.title}",
+            )
             return
         }
         TrackLog.w("Manychord", "playback broke ($reason); retry $recoverCount at ${at} ms", about = failed.videoId)

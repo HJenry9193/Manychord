@@ -80,22 +80,28 @@ object TrackMatcher {
      * in the other script (below).
      */
     fun queries(target: Target): List<String> {
-        val title = searchableTitle(target.title, target.artist)
+        val parsed = parseTitle(target.title, target.artist)
+        val title = (parsed.words + parsed.versions).joinToString(" ")
         if (title.isBlank()) return emptyList()
-        val artist = primaryArtist(target.artist)
+        val artists = primaryArtists(target.artist)
+        val artist = artists.firstOrNull().orEmpty()
         val out = if (artist.isBlank()) mutableListOf(title) else mutableListOf("$title $artist", title)
         // The other script, asked once and without the artist: a pure-katakana
         // title ("コイコガレ") never meets its romaji-filed row ("Koi Kogare")
         // when only one script is asked for, and neither index answers the
-        // other script of a transliterated pair ("コイコガレ - koikogare").
-        // One extra query, not a second pair: every query is a search on every
-        // source, and the download lookup budget is sized off the count.
-        // Romaji is skipped when kana leaves non-Latin behind (kanji has no
-        // reading) — a half-garbled query helps nobody.
+        // other script of a transliterated pair ("コイコガレ - koikogare") or
+        // bilingual title ("옥탑방 (Rooftop)").
         val latin = romajiOf(title).trim()
+        val aliasTitle = parsed.aliasWords.takeIf { it.isNotEmpty() }?.let { (it + parsed.versions).joinToString(" ") }
         val otherScript = latin.takeIf { it.isNotBlank() && it != title && it.all { c -> c in LATIN_QUERY_CHARS } }
             ?: scriptMates(target.title).firstOrNull { it.isNotBlank() && it != title }
-        otherScript?.let { out += it }
+            ?: aliasTitle?.takeIf { it.isNotBlank() && it != title }
+        if (otherScript != null) {
+            if (aliasTitle != null && otherScript == aliasTitle && artists.size > 1) {
+                out += "$aliasTitle ${artists.last()}"
+            }
+            out += otherScript
+        }
         return out.distinct()
     }
 
@@ -105,7 +111,21 @@ object TrackMatcher {
 
     /** The first credited artist — who a catalogue is most likely to file the track under. */
     internal fun primaryArtist(artist: String): String =
-        normalize(artist).split(ARTIST_SEPARATORS).firstOrNull()?.trim().orEmpty()
+        primaryArtists(artist).firstOrNull().orEmpty()
+
+    private fun primaryArtists(artist: String): List<String> {
+        val first = normalize(artist).split(ARTIST_SEPARATORS).firstOrNull()?.trim().orEmpty()
+        if (first.isBlank()) return emptyList()
+        val paren = BRACKETED.find(first)
+        if (paren != null) {
+            val outside = first.removeRange(paren.range).trim()
+            val inside = paren.groupValues[1].trim()
+            if (outside.isNotBlank() && inside.isNotBlank() && isCrossScriptAlias(outside, inside)) {
+                return listOf(outside, inside).distinct()
+            }
+        }
+        return listOf(first)
+    }
 
     /** Whether both credits name at least one of the same artists. */
     fun sharesArtist(wanted: String, got: String): Boolean {
@@ -213,6 +233,8 @@ object TrackMatcher {
         // containment absorbs minor punctuation and symbol differences.
         val isTitleMatch = when {
             wanted.core == got.core -> true
+            wanted.aliasCore != null && (wanted.aliasCore == got.core || wanted.aliasCore == got.aliasCore) -> true
+            got.aliasCore != null && wanted.core == got.aliasCore -> true
             romajiOf(wanted.core) == romajiOf(got.core) -> true
             wanted.core.length <= 3 || got.core.length <= 3 -> false
             else -> wanted.core.contains(got.core) || got.core.contains(wanted.core)
@@ -366,19 +388,23 @@ object TrackMatcher {
         val versions: Set<String>,
         /** Words dropped with the packaging. A hint for scoring, never a veto. */
         val context: Set<String>,
+        /** Alternate-script title inside parentheses, e.g. `옥탑방 (Rooftop)` -> `["rooftop"]`. */
+        val aliasWords: List<String> = emptyList(),
+        val aliasCore: String? = null,
     )
 
     internal fun parseTitle(raw: String, artist: String = ""): TitleParts {
         val versions = mutableSetOf<String>()
         val context = mutableSetOf<String>()
+        val aliasCandidates = mutableListOf<List<String>>()
         var text = normalize(raw)
 
         // Bracketed asides, innermost first: "(From "Satyamev Jayate")",
-        // "[Official Audio]", "(Live at Wembley)".
+        // "[Official Audio]", "(Live at Wembley)", or bilingual "옥탑방 (Rooftop)".
         repeat(BRACKET_PASSES) {
             if (!BRACKETED.containsMatchIn(text)) return@repeat
             text = BRACKETED.replace(text) { match ->
-                classify(match.groupValues[1], versions, context)
+                classify(match.groupValues[1], versions, context, aliasCandidates)
                 " "
             }
         }
@@ -455,12 +481,18 @@ object TrackMatcher {
         } else {
             words.joinToString("")
         }
+        val alias = aliasCandidates.firstOrNull { candidate ->
+            val candidateCore = candidate.joinToString("")
+            candidateCore.isNotEmpty() && isCrossScriptAlias(coreString, candidateCore)
+        }.orEmpty()
 
         return TitleParts(
             words = words,
             core = coreString,
             versions = versions.sorted().toSet(),
             context = context,
+            aliasWords = alias,
+            aliasCore = alias.joinToString("").takeIf { it.isNotEmpty() },
         )
     }
 
@@ -479,6 +511,7 @@ object TrackMatcher {
         segment: String,
         versions: MutableSet<String>,
         context: MutableSet<String>,
+        aliasCandidates: MutableList<List<String>>? = null,
     ) {
         val words = segment.split(WORD_SPLIT)
             .map { it.replace(NON_ALNUM, "") }
@@ -490,7 +523,34 @@ object TrackMatcher {
             versions += marks
             return
         }
+        if (aliasCandidates != null &&
+            !segment.contains('"') &&
+            !segment.contains('\'') &&
+            words.none { it in NOISE_WORDS || it in TRAILING_NOISE || it in ALIAS_PACKAGING_WORDS }
+        ) {
+            aliasCandidates += words
+        }
         context += words.filter { it.length > 2 && it !in NOISE_WORDS }
+    }
+
+    private val ALIAS_PACKAGING_WORDS = setOf(
+        "from", "feat", "ft", "featuring", "prod", "produced", "by", "ver", "mv", "pv", "remastered", "remaster", "ost", "soundtrack",
+    )
+
+    private fun isCrossScriptAlias(a: String, b: String): Boolean {
+        if (a.isBlank() || b.isBlank()) return false
+        val aHasCjk = a.any {
+            it in '\u3040'..'\u309F' || it in '\u30A0'..'\u30FF' ||
+                it in '\u4E00'..'\u9FFF' || it in '\uAC00'..'\uD7AF'
+        }
+        val bHasCjk = b.any {
+            it in '\u3040'..'\u309F' || it in '\u30A0'..'\u30FF' ||
+                it in '\u4E00'..'\u9FFF' || it in '\uAC00'..'\uD7AF'
+        }
+        val aLatinOnly = !aHasCjk && LATIN.containsMatchIn(a)
+        val bLatinOnly = !bHasCjk && LATIN.containsMatchIn(b)
+        return (aHasCjk && !LATIN.containsMatchIn(a) && bLatinOnly) ||
+            (bHasCjk && !LATIN.containsMatchIn(b) && aLatinOnly)
     }
 
     /** Whether [text] is nothing but (part of) [artist] — the "Artist - Title" upload shape. */

@@ -88,7 +88,8 @@ final class ChunkedResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
 
     /// A new loader over the same stream, for an item reopening it.
     func reopened() -> ChunkedResourceLoader {
-        ChunkedResourceLoader(source: source, headers: headers, mimeType: mimeType, knownLength: knownLength, chunkBytes: chunkBytes)
+        ChunkedResourceLoader(source: source, headers: headers, mimeType: mimeType, knownLength: knownLength, chunkBytes: chunkBytes,
+                              fastProxyOpening: fastProxyOpening)
     }
 
     func cancelAll() {
@@ -168,8 +169,8 @@ final class ChunkedResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
     /// A chunk that fails for a passing reason (dropped connection, timeout, 5xx, 429) is asked
     /// again before the item is failed: one bad range must not end the whole track.
     private static let retryDelays: [Double] = [0.5, 1, 2, 4]
-    /// Only the opening YouTube range through the app proxy uses these inactivity limits.
-    private static let proxyOpeningTimeouts: [TimeInterval] = [8, 12]
+    /// Every opening range (before the first 64 KB of audio lands) uses short inactivity limits so a dead link falls back quickly.
+    private static let openingTimeouts: [TimeInterval] = [6, 10]
     private static let throttleDelays: [Double] = [1, 2, 4, 8, 16]
     /// Test hook (env only): this many requests past the first 2 MB fail, as a dropped connection or as LAYA_FAIL_STATUS.
     private static var injectedFailures = Int(ProcessInfo.processInfo.environment["LAYA_FAIL_RANGE"] ?? "") ?? 0
@@ -320,11 +321,9 @@ final class ChunkedResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
         var request = URLRequest(url: source)
         request.setValue("bytes=\(requestStart)-\(requestEnd)", forHTTPHeaderField: "Range")
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        let host = source.host ?? ""
-        let openingThroughProxy = start == 0 && !firstBytesLogged && fastProxyOpening
-            && (host == "googlevideo.com" || host.hasSuffix(".googlevideo.com"))
-        let openingTimeout = openingThroughProxy && attempt < Self.proxyOpeningTimeouts.count
-            ? Self.proxyOpeningTimeouts[attempt] : nil
+        let openingRange = start == 0 && !firstBytesLogged
+        let openingTimeout = openingRange && attempt < Self.openingTimeouts.count
+            ? Self.openingTimeouts[attempt] : nil
         if let openingTimeout { request.timeoutInterval = openingTimeout }
 
         let began = ProcessInfo.processInfo.systemUptime
@@ -364,11 +363,16 @@ final class ChunkedResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
             let ns = error as NSError
             if ns.code == NSURLErrorCancelled { return }
             noteFailure("\(ns.domain) \(ns.code) at \(start)")
-            // The opening YouTube range through the app proxy gets short limits ([proxyOpeningTimeouts]); past the last,
-            // the existing transport-failure recovery drops the cached URL and resolves a fresh one.
-            if let openingTimeout, ns.domain == NSURLErrorDomain, ns.code == NSURLErrorTimedOut, !firstBytesLogged {
-                nativeLog("Loader: opening YouTube range through proxy timed out after \(openingTimeout) s (attempt \(attempt + 1))", warn: true)
-                if attempt == Self.proxyOpeningTimeouts.count - 1 {
+            // Opening ranges get short limits ([openingTimeouts]) and trigger a local WireGuard health check on first failure;
+            // past the second attempt, terminal failure immediately hands control to source fallback / fresh URL recovery.
+            if !firstBytesLogged, start == 0, ns.domain == NSURLErrorDomain {
+                if fastProxyOpening, attempt == 0 {
+                    YTMUWGCheckAndRecover { _ in }
+                }
+                if let openingTimeout, ns.code == NSURLErrorTimedOut {
+                    nativeLog("Loader: opening range timed out after \(openingTimeout) s (attempt \(attempt + 1))", warn: true)
+                }
+                if attempt >= Self.openingTimeouts.count - 1 {
                     loadingRequest.finishLoading(with: error)
                     tasks.removeValue(forKey: key)
                     reportTerminalFailure(ns.code)
@@ -378,6 +382,7 @@ final class ChunkedResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
             if retry(loadingRequest, from: start, end: end, attempt: attempt) { return }
             loadingRequest.finishLoading(with: error)
             tasks.removeValue(forKey: key)
+            if !firstBytesLogged { reportTerminalFailure(ns.code) }
             return
         }
         let status = injected ?? response?.statusCode ?? (aheadOfTime ? 206 : 0)

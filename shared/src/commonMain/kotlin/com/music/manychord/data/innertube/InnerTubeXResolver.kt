@@ -77,7 +77,10 @@ object InnerTubeXResolver {
     private var poTokens: TokenProvider? = null
     private var playerDir: Path? = null
     private val fs get() = FileSystem.SYSTEM
+    @Volatile
     private var warmup: Job? = null
+    @Volatile
+    private var warmedOnce: Boolean = false
 
     /**
      * @param filesDir where the preprocessed EJS players are kept.
@@ -107,13 +110,31 @@ object InnerTubeXResolver {
             delay(delayMs)
             val start = MonotonicClock.nowMs()
             runCatching {
-                innerTube.cookie = Innertube.cookie
-                innerTube.visitorData = Innertube.ensureVisitorData()
-                innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
+                syncSession()
                 extractor.prewarm()
             }.onFailure { if (it is CancellationException) throw it }
                 .onFailure { TrackLog.w(TAG, "InnerTubeX warm-up failed: ${it.message}") }
-                .onSuccess { TrackLog.d(TAG, "InnerTubeX warmed in ${MonotonicClock.nowMs() - start}ms") }
+                .onSuccess {
+                    warmedOnce = true
+                    TrackLog.d(TAG, "InnerTubeX warmed in ${MonotonicClock.nowMs() - start}ms")
+                }
+        }
+    }
+
+    private suspend fun syncSession() {
+        innerTube.cookie = Innertube.cookie
+        innerTube.visitorData = Innertube.ensureVisitorData()
+        innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
+    }
+
+    /** Waits briefly for an in-flight warm-up (or starts one) only after a fast direct attempt missed. */
+    private suspend fun awaitWarmupForRetry(startIfIdle: Boolean) {
+        val active = warmup?.takeIf { it.isActive }
+        if (active != null) {
+            kotlinx.coroutines.withTimeoutOrNull(WARM_RETRY_WAIT_MS) { active.join() }
+        } else if (startIfIdle) {
+            warm(0)
+            kotlinx.coroutines.withTimeoutOrNull(WARM_RETRY_WAIT_MS) { warmup?.join() }
         }
     }
 
@@ -159,9 +180,9 @@ object InnerTubeXResolver {
             json(Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true })
         }
         install(HttpTimeout) {
-            requestTimeoutMillis = 30_000
-            connectTimeoutMillis = 15_000
-            socketTimeoutMillis = 20_000
+            requestTimeoutMillis = 12_000
+            connectTimeoutMillis = 8_000
+            socketTimeoutMillis = 10_000
         }
         expectSuccess = false
     }
@@ -239,12 +260,11 @@ object InnerTubeXResolver {
          */
         premium: Boolean = false,
     ): Extracted? {
-        warmup?.join()
+        // Do NOT block fast direct clients (VISIONOS / IOS / ANDROID_VR resolve in ~150 ms without EJS or PoToken)
+        // behind a 10-15 s background QuickJS warm-up; only await warm-up if the immediate pass misses or throws.
         val premiumOpus = premium && !requireM4a && maxKbps >= PREMIUM_OPUS_KBPS
         suspend fun runExtract() = run {
-            innerTube.cookie = Innertube.cookie
-            innerTube.visitorData = Innertube.ensureVisitorData()
-            innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
+            syncSession()
             extractor.extract(
                 videoId = videoId,
                 hints = ContentHints(isUploaded = true.takeIf { uploaded })
@@ -261,13 +281,20 @@ object InnerTubeXResolver {
             )
         }
         val stream = try {
-            runExtract()
+            val fast = runExtract()
+            if (fast != null) {
+                fast
+            } else if (!warmedOnce || warmup?.isActive == true) {
+                awaitWarmupForRetry(startIfIdle = !warmedOnce)
+                runExtract()
+            } else {
+                null
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            TrackLog.w(TAG, "audio: ${e.message}; warming InnerTubeX again and retrying", about = videoId)
-            warm(0)
-            warmup?.join()
+            TrackLog.w(TAG, "audio: ${e.message}; awaiting InnerTubeX warm-up and retrying", about = videoId)
+            awaitWarmupForRetry(startIfIdle = true)
             runExtract()
         } ?: return null
         check(stream.sabrBootstrap == null) { "SABR is not supported by this playback engine" }
@@ -310,13 +337,11 @@ object InnerTubeXResolver {
      *   catalogue track (a still image as its "video") is the normal answer.
      */
     suspend fun extractVideo(videoId: String, maxHeight: Int): VideoStream? {
-        // Asked early (a prefetch as the app opens), a video extraction raced the warm-up's
-        // player config and both failed, leaving every later one without it: wait it out.
-        warmup?.join()
+        if (warmup?.isActive == true) {
+            kotlinx.coroutines.withTimeoutOrNull(3_000L) { warmup?.join() }
+        }
         suspend fun extract() = run {
-            innerTube.cookie = Innertube.cookie
-            innerTube.visitorData = Innertube.ensureVisitorData()
-            innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
+            syncSession()
             extractor.extract(
                 videoId = videoId,
                 hints = ContentHints(wantVideo = true, maxVideoHeight = maxHeight)
@@ -331,13 +356,10 @@ object InnerTubeXResolver {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // A warm-up that failed (around signing in, as the app opens) leaves the extractor with
-            // no player config, and only the clients that need none — none of which serve a
-            // picture — answer until it is warmed again. So: warm again, and ask once more.
-            TrackLog.w(TAG, "video: ${e.message}; warming InnerTubeX again and retrying", about = videoId)
-            warm(0)
-            warmup?.join()
-            extract()
+            if (warmedOnce && warmup?.isActive != true) return null
+            TrackLog.w(TAG, "video: ${e.message}; awaiting InnerTubeX warm-up and retrying", about = videoId)
+            awaitWarmupForRetry(startIfIdle = !warmedOnce)
+            runCatching { extract() }.onFailure { if (it is CancellationException) throw it }.getOrNull()
         } ?: return null
         val url = stream.videoUrl ?: return null
         val width = stream.videoWidth ?: 0
@@ -368,10 +390,7 @@ object InnerTubeXResolver {
      * from the variants. Null when the client offers none.
      */
     suspend fun videoHlsManifest(videoId: String): String? {
-        warmup?.join()
-        innerTube.cookie = Innertube.cookie
-        innerTube.visitorData = Innertube.ensureVisitorData()
-        innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
+        syncSession()
         val root = Json.parseToJsonElement(innerTube.player(YouTubeClient.VISIONOS_0_1, videoId).bodyAsText()).jsonObject
         return root["streamingData"]?.jsonObject?.get("hlsManifestUrl")?.jsonPrimitive?.content
     }
@@ -387,10 +406,7 @@ object InnerTubeXResolver {
      * the walk only logged that each client had a failure. Null when the request itself fails.
      */
     suspend fun playability(videoId: String): Playability? = runCatching {
-        warmup?.join()
-        innerTube.cookie = Innertube.cookie
-        innerTube.visitorData = Innertube.ensureVisitorData()
-        innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
+        syncSession()
         val root = Json.parseToJsonElement(innerTube.player(YouTubeClient.VISIONOS_0_1, videoId).bodyAsText()).jsonObject
         val status = root["playabilityStatus"]?.jsonObject ?: return@runCatching null
         Playability(
@@ -423,6 +439,7 @@ object InnerTubeXResolver {
     fun onSessionChanged() {
         excluded.clear()
         minted.clear()
+        warmedOnce = false
         // A new cookie or visitor means a new player config and PoToken binding.
         if (prefs != null) warm(0)
     }
@@ -444,5 +461,6 @@ object InnerTubeXResolver {
     private const val MAX_REMEMBERED = 64
     /** Off the cold-start path; the first tap on a track is rarely sooner. */
     private const val WARM_DELAY_MS = 2_000L
+    private const val WARM_RETRY_WAIT_MS = 5_000L
     private const val KEPT_PLAYERS = 3
 }

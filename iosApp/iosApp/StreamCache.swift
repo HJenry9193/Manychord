@@ -121,7 +121,8 @@ final class StreamCache {
         private static let retryDelays: [Double] = [0.5, 1, 2, 4]
         /// Under this much on disk, a failure is still the track failing to start (see retry).
         private static let startBytes: Int64 = 256 * 1024
-        private static let startRetries = 2
+        private static let startRetries = 1
+        private static let openingRequestTimeout: TimeInterval = 8
         private static let throttleDelays: [Double] = [1, 2, 4, 8, 16]
 
         fileprivate init(cache: StreamCache, url: URL, headers: [String: String], path: URL, id: String) {
@@ -257,6 +258,9 @@ final class StreamCache {
             var request = URLRequest(url: url)
             // A one-byte cache repeatedly failed to resume in a Qobuz report. Fetch from zero and skip the cached byte.
             requestedOffset = s.written == 1 ? 0 : s.written
+            if s.written < Self.startBytes {
+                request.timeoutInterval = Self.openingRequestTimeout
+            }
             for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
             request.setValue("bytes=\(requestedOffset)-", forHTTPHeaderField: "Range")
             connections += 1

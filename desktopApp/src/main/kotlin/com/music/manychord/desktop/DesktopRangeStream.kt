@@ -21,6 +21,7 @@ import org.bytedeco.javacpp.BytePointer
 import org.bytedeco.javacpp.Pointer
 import java.io.IOException
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 /**
  * Reads a remote file in bounded HTTP Range windows rather than as one open-ended request.
@@ -54,8 +55,8 @@ internal class DesktopRangeStream(
         }
     }
 
-    /** Total length in bytes, or -1 until the first response has stated one. */
-    var length: Long = -1L
+    /** Total length in bytes (seeded from googlevideo's `clen=` when present, else -1 until first response). */
+    var length: Long = parseContentLengthHint(url) ?: -1L
         private set
 
     private var position = 0L
@@ -106,6 +107,7 @@ internal class DesktopRangeStream(
         windowStart >= 0 && at >= windowStart && at < windowStart + window.size
 
     private fun fetchWindowFor(at: Long): Boolean {
+        if (length >= 0 && at >= length) return false
         val start = at - (at % windowBytes)
         val pending = ahead?.takeIf { it.start == start }
         if (pending == null) ahead?.cancel()
@@ -113,8 +115,14 @@ internal class DesktopRangeStream(
         val response = pending?.let { runCatching { it.future.join() }.getOrNull() }
             ?: executeWindow(start)
             ?: return false
+        if (response.code == 416) {
+            parseTotalFromContentRange(response.contentRange)?.let { length = it }
+            return false
+        }
         if (response.code !in 200..299) {
-            StreamResolver.onPlaybackRefused(url, response.code)
+            if (response.code in REFUSED_STATUS_CODES && (length < 0 || start < length)) {
+                StreamResolver.onPlaybackRefused(url, response.code)
+            }
             return false
         }
 
@@ -123,7 +131,7 @@ internal class DesktopRangeStream(
         windowSupportsRanges = stated != null
         if (stated != null) {
             windowStart = stated.substringAfter("bytes ").substringBefore('-').trim().toLongOrNull() ?: start
-            length = stated.substringAfterLast('/').trim().toLongOrNull() ?: length
+            length = parseTotalFromContentRange(stated) ?: length
         } else {
             windowStart = 0
             length = body.size.toLong()
@@ -134,10 +142,12 @@ internal class DesktopRangeStream(
     }
 
     private fun buildRequest(start: Long): Request {
+        val rawEnd = start + windowBytes - 1
+        val clampedEnd = if (length > 0) minOf(rawEnd, (length - 1).coerceAtLeast(start)) else rawEnd
         val builder = Request.Builder()
             .url(url)
             .get()
-            .header("Range", "bytes=$start-${start + windowBytes - 1}")
+            .header("Range", "bytes=$start-$clampedEnd")
             .header("Accept", "*/*")
             .header("Accept-Encoding", "identity")
         headers.forEach { (name, value) ->
@@ -148,18 +158,31 @@ internal class DesktopRangeStream(
         return builder.build()
     }
 
-    private fun executeWindow(start: Long): WindowResult? = runCatching {
-        Http.client.newCall(buildRequest(start)).execute().use { res ->
-            WindowResult(
-                code = res.code,
-                contentRange = res.header("Content-Range"),
-                body = if (res.code in 200..299) res.body.bytes() else ByteArray(0),
-            )
+    private fun executeWindow(start: Long): WindowResult? {
+        for (attempt in 0..MAX_WINDOW_RETRIES) {
+            val result = runCatching {
+                rangeClient.newCall(buildRequest(start)).execute().use { res ->
+                    WindowResult(
+                        code = res.code,
+                        contentRange = res.header("Content-Range"),
+                        body = if (res.code in 200..299) res.body.bytes() else ByteArray(0),
+                    )
+                }
+            }.getOrNull()
+            if (result != null && result.code != 429 && result.code !in 500..599) {
+                return result
+            }
+            if (attempt < MAX_WINDOW_RETRIES) {
+                runCatching { Thread.sleep(RETRY_DELAYS_MS[attempt]) }
+            } else {
+                return result
+            }
         }
-    }.getOrNull()
+        return null
+    }
 
     private fun enqueueWindow(start: Long): PendingWindow {
-        val call = Http.client.newCall(buildRequest(start))
+        val call = rangeClient.newCall(buildRequest(start))
         val future = CompletableFuture<WindowResult?>()
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
@@ -189,6 +212,24 @@ internal class DesktopRangeStream(
 
     private companion object {
         const val DEFAULT_WINDOW = 512 * 1024
+        const val MAX_WINDOW_RETRIES = 2
+        val RETRY_DELAYS_MS = longArrayOf(250L, 600L)
+        val REFUSED_STATUS_CODES = setOf(403, 404, 410)
+        private val CLEN_PARAM = Regex("""(?:[?&])clen=(\d+)""")
+
+        val rangeClient by lazy {
+            Http.client.newBuilder()
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
+                .callTimeout(12, TimeUnit.SECONDS)
+                .build()
+        }
+
+        fun parseContentLengthHint(url: String): Long? =
+            CLEN_PARAM.find(url)?.groupValues?.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L }
+
+        fun parseTotalFromContentRange(header: String?): Long? =
+            header?.substringAfterLast('/', "")?.trim()?.toLongOrNull()?.takeIf { it > 0L }
     }
 }
 
@@ -210,11 +251,13 @@ internal class DesktopRangeIo(url: String, headers: Map<String, String>, windowB
     private var seek: Seek_Pointer_long_int? = object : Seek_Pointer_long_int() {
         override fun call(opaque: Pointer?, offset: Long, whence: Int): Long {
             if (whence == AVSEEK_SIZE) return source.length
+            if (whence == SEEK_END && source.length < 0) return -1L
             val target = when (whence) {
                 SEEK_CUR -> source.position() + offset
                 SEEK_END -> source.length + offset
                 else -> offset
             }
+            if (target < 0) return -1L
             source.seek(target)
             return target
         }

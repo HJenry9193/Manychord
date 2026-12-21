@@ -96,9 +96,19 @@ final class TidalHlsServer {
             return url
         }
         guard urls.count == segments.count, urls.count > 1 else { return nil }
+        queue.sync { startIfNeeded() }
+        var resolvedPort: NWEndpoint.Port? = queue.sync { self.port }
+        if resolvedPort == nil {
+            // NWListener's .ready handler fires asynchronously on `queue`, so waiting inside `queue.sync`
+            // would prevent .ready from running when the listener had to restart after backgrounding.
+            for _ in 0..<50 {
+                Thread.sleep(forTimeInterval: 0.02)
+                resolvedPort = queue.sync { self.port }
+                if resolvedPort != nil { break }
+            }
+        }
         return queue.sync {
-            startIfNeeded()
-            guard let port else { return nil }
+            guard let port = self.port ?? resolvedPort else { return nil }
             let id = UUID().uuidString
             let requiresByteRanges = urls.allSatisfy { $0 == urls.first }
             playlists[id] = Playlist(text: Data(playlist.utf8), segments: urls, requiresByteRanges: requiresByteRanges, headers: headers)
@@ -257,11 +267,11 @@ final class TidalHlsServer {
             task = activeSession.dataTask(with: upstream) { _, response, error in completed(Data(), response, error) }
         } else {
             task = activeSession.downloadTask(with: upstream) { file, response, error in
-                // An audio fragment should be small. Download to disk before allocating a response buffer.
+                // Download to disk before allocating a response buffer; allow up to 32 MB for Hi-Res FLAC segments / long-stream ranges.
                 let bytes = file.flatMap { url -> Data? in
                     guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                          size <= 8 * 1024 * 1024 else { return nil }
-                    return try? Data(contentsOf: url)
+                          size <= 32 * 1024 * 1024 else { return nil }
+                    return try? Data(contentsOf: url, options: .mappedIfSafe)
                 }
                 completed(bytes, response, error)
             }

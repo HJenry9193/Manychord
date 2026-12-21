@@ -154,7 +154,8 @@ class DesktopPlaybackEngine(
      * is close, then armed by [armAddonUpcoming].
      */
     private val awaitingArm = java.util.concurrent.atomic.AtomicReference<Song?>(null)
-    private var retryingSongId: String? = null
+    private val retryCounts = ConcurrentHashMap<String, Int>()
+    private val MAX_OPEN_RETRIES = 2
 
     /** Owned by the audio thread once handed over; never touched from outside. */
     private class Track(
@@ -235,7 +236,7 @@ class DesktopPlaybackEngine(
     // ---- the surface the application uses -------------------------------
 
     fun load(song: Song, playWhenReady: Boolean = true, startAtMs: Long = 0L) {
-        retryingSongId = null
+        retryCounts.remove(song.videoId)
         // A new track: what its predecessor's versions were playing is no longer wanted.
         versionStreams.clear()
         loadInternal(
@@ -341,7 +342,9 @@ class DesktopPlaybackEngine(
         }
 
     /**
-     * A source that cannot actually be decoded is struck off and the track asked for again, once.
+     * A source that cannot actually be decoded is struck off and the track asked for again (up to twice:
+     * once to drop a failing third-party source in favour of YouTube, and once more so YouTube itself can
+     * try its next client profile if its first URL stalled or failed to open).
      */
     private fun retryAfterFailure(
         song: Song,
@@ -350,13 +353,15 @@ class DesktopPlaybackEngine(
         startAtMs: Long,
         failure: Throwable,
     ) {
-        // If YouTube's single InnerTubeX profile URL failed mid-open, StreamResolver.onPlaybackRefused
-        // already excluded that profile — retry YouTube once with its next client profile before giving up!
-        if (retryingSongId != song.videoId) {
-            retryingSongId = song.videoId
-            DesktopTrackLog.log("could not decode '${song.title}' from ${DesktopMusicSources.sourceNameFor(stream)}: ${failure.message}")
+        if (stream.sourceId == "youtube" || stream.windowedReads) {
+            com.music.manychord.data.innertube.StreamResolver.onPlaybackStalled(stream.url)
+        }
+        val attempt = retryCounts.merge(song.videoId, 1, Int::plus) ?: 1
+        if (attempt <= MAX_OPEN_RETRIES) {
+            DesktopTrackLog.log("could not decode '${song.title}' from ${DesktopMusicSources.sourceNameFor(stream)} (attempt $attempt): ${failure.message}")
             val excludeSource = stream.sourceId?.takeIf { it != "youtube" }
-            excludeSource?.let { refusedSources[song.videoId] = it }
+                ?.also { refusedSources[song.videoId] = it }
+                ?: refusedSources[song.videoId]
             loadInternal(song, playWhenReady, excludedSourceId = excludeSource, startAtMs = startAtMs, priorFailure = failure)
         } else {
             _state.value = DesktopPlaybackState(

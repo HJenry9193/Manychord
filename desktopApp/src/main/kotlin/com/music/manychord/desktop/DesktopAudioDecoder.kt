@@ -153,7 +153,7 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         av_dict_set(options, "reconnect_streamed", "1", 0)
         av_dict_set(options, "reconnect_on_network_error", "1", 0)
         av_dict_set(options, "reconnect_delay_max", "5", 0)
-        av_dict_set(options, "rw_timeout", "15000000", 0)
+        av_dict_set(options, "rw_timeout", "8000000", 0)
         // A manifest saved to disk (Tidal's DASH, e.g. `/tmp/...` or `C:\Users\...\Temp\...`) may only
         // fetch file/crypto/data by default; its segments are https (and httpproxy when proxied).
         val isHttpUrl = url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
@@ -161,10 +161,11 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         if (transport != null && !isHttpUrl) {
             av_dict_set(options, "protocol_whitelist", "file,http,https,httpproxy,tcp,tls,crypto,data", 0)
         }
-        // Route FFmpeg's direct HTTP(S) opens through the active WireGuard CONNECT proxy when running.
-        // Local manifest files (!isHttpUrl, e.g. Tidal DASH .mpd) open directly so FFmpeg's FileContext
-        // and non-blocked Tidal CDNs are not disrupted by http_proxy option mismatches.
-        if (!windowed && isHttpUrl) {
+        // Only route YouTube media hosts through the local WireGuard CONNECT proxy when running.
+        // Non-YouTube lossless/addon CDNs (Qobuz Akamai, Tidal, JioSaavn) are minted outside WireGuard
+        // (zarz.moe bypasses the tunnel), so forcing them through laya-wg breaks IP-bound CDN tokens
+        // and stalls multi-megabyte FLAC streams.
+        if (!windowed && isHttpUrl && isYouTubeMediaUrl(openUrl)) {
             DesktopLoginProxy.activeHttpProxyUrl()?.let { proxyUrl ->
                 av_dict_set(options, "http_proxy", proxyUrl, 0)
             }
@@ -222,6 +223,13 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         frame = av_frame_alloc()
         drained = false
     }.onFailure { close() }
+
+    private fun isYouTubeMediaUrl(rawUrl: String): Boolean {
+        val host = runCatching { java.net.URI(rawUrl).host?.lowercase() }.getOrNull() ?: return false
+        return host == "googlevideo.com" || host.endsWith(".googlevideo.com") ||
+            host == "youtube.com" || host.endsWith(".youtube.com") ||
+            host == "gvt1.com" || host.endsWith(".gvt1.com")
+    }
 
     /**
      * The rendition to play when a container offers more than one audio stream — lossless first,
