@@ -56,6 +56,8 @@ object TtmlLyrics {
         val inlineTransliterations = HashMap<String, String>()
 
         for (paragraph in paragraphs) {
+            val pRole = paragraph.qualified("ttm:role")
+            if (pRole == "x-translation" || pRole == "x-roman" || pRole in SKIPPED_ROLES) continue
             val line = lineFrom(paragraph, inlineTranslations, inlineTransliterations) ?: continue
             val agent = paragraph.qualified("ttm:agent").takeIf { it.isNotEmpty() }
             val key = paragraph.qualified("itunes:key")
@@ -324,6 +326,23 @@ object TtmlLyrics {
         walk(this@rawTextContent)
     }
 
+    private fun Node.sungTextContent(): String = buildString {
+        fun walk(n: Node) {
+            if (n is TextNode) {
+                append(n.getWholeText())
+            } else if (n is Element) {
+                val role = n.qualified("ttm:role")
+                if (role == "x-translation" || role == "x-roman" || role == BACKGROUND_ROLE || role in SKIPPED_ROLES) {
+                    return
+                }
+                for (child in n.childNodes()) walk(child)
+            } else {
+                for (child in n.childNodes()) walk(child)
+            }
+        }
+        walk(this@sungTextContent)
+    }
+
     private fun lineFrom(
         paragraph: Element,
         inlineTranslations: MutableMap<String, String>? = null,
@@ -344,7 +363,7 @@ object TtmlLyrics {
         }
 
         if (words.isEmpty()) {
-            val text = paragraph.rawTextContent().trim()
+            val text = paragraph.sungTextContent().trim()
             val begin = time(paragraph.attr("begin")) ?: return null
             if (text.isEmpty()) return null
             val end = time(paragraph.attr("end"))?.takeIf { it > begin }
@@ -405,7 +424,7 @@ object TtmlLyrics {
                     val begin = time(child.attr("begin"))
                     val end = time(child.attr("end"))
                     if (begin != null && end != null && !hasTimedChild(child)) {
-                        sink += Piece.Timed(child.rawTextContent(), begin, end)
+                        sink += Piece.Timed(child.sungTextContent(), begin, end)
                     } else {
                         collect(child, sink, backing, inlineRom, inlineTrans)
                     }

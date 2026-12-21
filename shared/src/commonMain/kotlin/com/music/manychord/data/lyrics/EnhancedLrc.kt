@@ -14,7 +14,7 @@ object EnhancedLrc {
 
     /** Empty when [lrc] carries no word stamps — the caller can then fall back. */
     fun parse(lrc: String): List<LyricLine> {
-        val rows = lrc.lineSequence()
+        val rawRows = lrc.lineSequence()
             .mapNotNull { line -> LINE.matchEntire(line.trim()) }
             .map { match ->
                 Row(
@@ -25,15 +25,29 @@ object EnhancedLrc {
             }
             .sortedBy { it.timeMs }
             .toList()
-        if (rows.none { it.words.isNotEmpty() }) return emptyList()
+        if (rawRows.none { it.words.isNotEmpty() }) return emptyList()
+
+        // Coalesce bilingual duplicate-timestamp translation lines so the original (word-synced)
+        // line wins and its last word's duration is bounded by the next *distinct* timestamp.
+        val rows = ArrayList<Row>(rawRows.size)
+        for (row in rawRows) {
+            val prev = rows.lastOrNull()
+            if (prev != null && prev.plain.isNotEmpty() && row.plain.isNotEmpty() && prev.timeMs == row.timeMs) {
+                if (prev.words.isEmpty() && row.words.isNotEmpty()) {
+                    rows[rows.lastIndex] = row
+                }
+                continue
+            }
+            rows += row
+        }
 
         return rows.mapIndexedNotNull { index, row ->
             if (row.words.isEmpty()) {
                 val text = decodeEntities(row.plain)
                 return@mapIndexedNotNull if (text.isEmpty()) null else LyricLine(row.timeMs, text)
             }
-            val lineEnd = rows.getOrNull(index + 1)?.timeMs
-                ?: (stamp(row.words.last()) + TAIL_MS)
+            val nextTime = rows.drop(index + 1).firstOrNull { it.timeMs > row.timeMs }?.timeMs
+            val lineEnd = nextTime ?: (stamp(row.words.last()) + TAIL_MS)
 
             val runs = row.words.mapIndexed { i, match ->
                 val wordStart = stamp(match)

@@ -16,11 +16,12 @@ object YouTubeMusicLyrics {
     suspend fun lyrics(videoId: String): List<LyricLine>? = withContext(ioDispatcher) {
         if (!YOUTUBE_ID.matches(videoId)) return@withContext null
         val next = runCatching { Innertube.next(videoId) }.getOrNull() ?: return@withContext null
+        // YouTube Music Lyrics tab endpoints universally use the `MPLYt` browseId prefix across
+        // all languages (whereas Related uses `MPTRt` and contains the artist biography).
         val endpoint = next.objectsNamed("tabRenderer")
-            .firstOrNull { it.youtubeStrings().any { text -> text.equals("Lyrics", ignoreCase = true) } }
-            ?.objectsNamed("browseEndpoint")?.firstOrNull()
-            ?: next.objectsNamed("tabRenderer").drop(1).firstNotNullOfOrNull {
-                it.objectsNamed("browseEndpoint").firstOrNull()
+            .flatMap { it.objectsNamed("browseEndpoint") }
+            .firstOrNull { ep ->
+                (ep["browseId"] as? JsonPrimitive)?.contentOrNull?.startsWith("MPLYt") == true
             }
             ?: return@withContext null
         val browseId = (endpoint["browseId"] as? JsonPrimitive)?.contentOrNull

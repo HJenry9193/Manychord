@@ -37,6 +37,7 @@ import com.music.manychord.playback.LastPlayed
 import com.music.manychord.playback.MusicLink
 import com.music.manychord.playback.BoundedContextPersistence
 import com.music.manychord.playback.OriginalVersion
+import com.music.manychord.playback.toMediaItem
 import com.music.manychord.data.innertube.Innertube
 import com.music.manychord.data.innertube.AndroidStreamHooks
 import com.music.manychord.data.listentogether.ListenTogether
@@ -212,6 +213,7 @@ class LayaApplication : Application(), SingletonImageLoader.Factory {
             defaultDeviceName = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim().ifBlank { "Android" },
             defaultDeviceType = "phone",
         )
+        installAndroidHandoffFallback(this)
         SearchHistory.init(this)
         LastPlayed.init(this)
         BoundedContextPersistence.init(this)
@@ -418,4 +420,44 @@ class LayaApplication : Application(), SingletonImageLoader.Factory {
         partial.renameTo(file)
         return file.path
     }
+}
+
+/**
+ * Process-lifetime Handoff playback binding used before [com.music.manychord.playback.PlaybackService]
+ * starts (cold start) or after it stops on idle: connects a temporary [androidx.media3.session.MediaController]
+ * on demand so tapping "이어듣기" automatically launches PlaybackService and starts playback.
+ */
+internal fun installAndroidHandoffFallback(appContext: android.content.Context) {
+    val ctx = appContext.applicationContext
+    com.music.manychord.data.handoff.HandoffManager.bindPlayback(
+        snapshotProvider = { null },
+        onResumeHere = { song, startAtMs ->
+            CoroutineScope(Dispatchers.Default).launch {
+                val mediaItem = song.toMediaItem()
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    val token = androidx.media3.session.SessionToken(
+                        ctx,
+                        android.content.ComponentName(ctx, com.music.manychord.playback.PlaybackService::class.java),
+                    )
+                    val future = androidx.media3.session.MediaController.Builder(ctx, token).buildAsync()
+                    future.addListener(
+                        {
+                            runCatching {
+                                val controller = future.get()
+                                try {
+                                    controller.setMediaItems(listOf(mediaItem), 0, startAtMs.coerceAtLeast(0L))
+                                    controller.prepare()
+                                    controller.play()
+                                } finally {
+                                    androidx.media3.session.MediaController.releaseFuture(future)
+                                }
+                            }
+                        },
+                        androidx.core.content.ContextCompat.getMainExecutor(ctx),
+                    )
+                }
+            }
+        },
+        onPauseLocal = {},
+    )
 }

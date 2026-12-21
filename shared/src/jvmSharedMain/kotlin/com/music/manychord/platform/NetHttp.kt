@@ -14,8 +14,14 @@ actual object NetHttp {
     private data class ClientKey(val call: Long?, val connect: Long?, val bypassWireGuard: Boolean)
     private val derived = ConcurrentHashMap<ClientKey, OkHttpClient>()
 
+    // Bypass local WireGuard tunnels (Android's WIREGUARD_LOCAL and Desktop's ProxySelector-based
+    // DesktopLoginProxy when startupRoute is DIRECT) for non-YouTube calls (Tidal/Qobuz auth,
+    // Handoff ntfy.sh, lyrics), while still honoring explicit user HTTP/HTTPS/SOCKS5/FAIL_CLOSED routes.
     private fun shouldBypassWireGuard(bypassProxy: Boolean): Boolean =
-        bypassProxy && Http.configuredRoute.kind == AppProxyKind.WIREGUARD_LOCAL
+        bypassProxy && (
+            Http.configuredRoute.kind == AppProxyKind.WIREGUARD_LOCAL ||
+                Http.configuredRoute.kind == AppProxyKind.DIRECT
+            )
 
     private fun clientFor(call: Long?, connect: Long?, bypassProxy: Boolean): OkHttpClient {
         val bypassWg = shouldBypassWireGuard(bypassProxy)

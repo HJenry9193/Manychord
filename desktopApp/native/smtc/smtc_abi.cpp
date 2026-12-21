@@ -361,7 +361,7 @@ void pump() {
     // Never shown. SMTC only needs a handle to hang itself off, and a visible
     // window here would be a second Laya in the taskbar.
     g_window = CreateWindowExW(
-        0, L"LayaSmtcWindow", L"Laya", WS_OVERLAPPED,
+        0, L"LayaSmtcWindow", L"Manychord", WS_OVERLAPPED,
         0, 0, 0, 0, nullptr, nullptr, description.hInstance, nullptr);
 
     if (g_window != nullptr && create_controls()) {

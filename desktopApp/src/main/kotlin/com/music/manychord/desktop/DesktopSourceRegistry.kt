@@ -243,7 +243,17 @@ internal object DesktopSourceRegistry {
         // than refused the way a disabled source's row is.
         val heldBack = addonReference != null && owned == null &&
             configs().any { it.id == addonReference.sourceId && it.enabled && it.isComplete }
-        if (!heldBack && (addonReference != null || moduleReference != null || song.videoId.startsWith("jiosaavn:"))) {
+        // If a track ID came from another device's local addon/module via Handoff (`owned == null`
+        // and not configured locally), fall through to title + artist matching across this device's
+        // active sources rather than refusing playback.
+        val foreignHandoffTrack = owned == null && song.title.isNotBlank() &&
+            (
+                (addonReference != null && configs().none { it.id == addonReference.sourceId }) ||
+                    (moduleReference?.sourceId != null && configs().none { it.id == moduleReference.sourceId })
+                )
+        if (!heldBack && !foreignHandoffTrack &&
+            (addonReference != null || moduleReference != null || song.videoId.startsWith("jiosaavn:"))
+        ) {
             if (owned == null) error("The source for this track is disabled or no longer configured")
             // This path has nothing to race.
             DesktopTrackLog.log(

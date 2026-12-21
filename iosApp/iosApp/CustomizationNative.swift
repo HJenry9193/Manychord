@@ -63,9 +63,11 @@ final class CustomizationNative: NSObject, IosCustomizationNative {
     func configureVerificationBrowser(store: WKWebsiteDataStore) -> Bool { YTMUWGConfigureVerificationBrowserDataStore(store) }
 
     func applyLanguage(language: String) {
-        guard ["ko", "en"].contains(language) else { return }
-        UserDefaults.standard.set(language, forKey: "app_language_override")
-        UserDefaults.standard.set([language], forKey: "AppleLanguages")
+        let trimmed = language.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        UserDefaults.standard.set(trimmed, forKey: "app_language_override")
+        UserDefaults.standard.set([trimmed], forKey: "AppleLanguages")
+        NotificationCenter.default.post(name: NSLocale.currentLocaleDidChangeNotification, object: nil)
     }
 
     func setCarScreenOn(enabled: Bool) {

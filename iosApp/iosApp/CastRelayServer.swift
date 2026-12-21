@@ -424,6 +424,10 @@ final class CastRelayServer {
                     return
                 }
                 let slice = data.count > expectedBytes ? data.prefix(expectedBytes) : data
+                if slice.isEmpty && !isHead {
+                    connection.cancel()
+                    return
+                }
                 var outbound = Data()
                 if !headerSent {
                     let status = isRangeRequest ? "206 Partial Content" : "200 OK"
@@ -443,6 +447,7 @@ final class CastRelayServer {
                     }
                 }
                 outbound.append(slice)
+                let nextCursor = cursor + Int64(slice.count)
                 connection.send(content: outbound, completion: .contentProcessed { [weak self] err in
                     guard let self, err == nil else {
                         connection.cancel()
@@ -459,7 +464,7 @@ final class CastRelayServer {
                             rangeEnd: rangeEnd,
                             totalSpan: totalSpan,
                             isRangeRequest: isRangeRequest,
-                            cursor: chunkEnd + 1,
+                            cursor: nextCursor,
                             chunkSize: chunkSize,
                             isHead: false,
                             headerSent: true

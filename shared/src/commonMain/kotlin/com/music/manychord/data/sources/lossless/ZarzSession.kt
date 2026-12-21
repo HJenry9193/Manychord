@@ -179,7 +179,7 @@ class ZarzSession internal constructor(
             "GET",
             "$BASE/bootstrap?app_version=${appVersion.encodeURLParameter()}&install_id=${record.installId}",
             null,
-            emptyMap(),
+            mapOf("Connection" to "close"),
         )
         if (response.code !in 200..299) throw ZarzException("Verification service returned HTTP ${response.code}")
         val body = parse(response)
@@ -208,7 +208,12 @@ class ZarzSession internal constructor(
             put("app_version", appVersion)
             put("platform", PLATFORM)
         }.toString()
-        val response = send("POST", "$BASE/session/exchange", body, mapOf("Content-Type" to "application/json"))
+        val response = send(
+            "POST",
+            "$BASE/session/exchange",
+            body,
+            mapOf("Content-Type" to "application/json", "Connection" to "close"),
+        )
         if (response.code !in 200..299) {
             val detail = runCatching { parse(response).str("error").ifBlank { parse(response).str("message") } }.getOrNull().orEmpty()
             val suffix = if (detail.isNotBlank()) ": $detail" else ""

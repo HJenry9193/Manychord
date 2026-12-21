@@ -243,7 +243,7 @@
     <string name="recognize_cancel">Abbrechen</string>
     <string name="recognize_play">Auf Manychord abspielen</string>
     <string name="recognize_finding">Suche auf Manychord…</string>
-    <string name="recognize_not_on_laya">Dieser Song ist in Layas Quellen nicht verfügbar.</string>
+    <string name="recognize_not_on_laya">Dieser Song ist in Manychords Quellen nicht verfügbar.</string>
     <string name="recognize_history">Erkannte Songs</string>
     <string name="recognize_history_clear">Löschen</string>
     <string name="recognize_remove">Entfernen</string>

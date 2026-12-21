@@ -225,6 +225,7 @@ object Innertube {
         val pageId: String?,
         val authUser: String,
         val clientVersion: String?,
+        val signedIn: Boolean = true,
     )
 
     @Volatile
@@ -304,7 +305,7 @@ object Innertube {
         val version = clientVersion ?: scope?.clientVersion
         if (!loggedIn) {
             Log.w(TAG, "captured page was signed out; not scoping requests to it")
-            scope = version?.let { SessionScope(null, null, "0", it) }
+            scope = SessionScope(null, null, "0", version, signedIn = false)
             return
         }
         scope = SessionScope(
@@ -312,6 +313,7 @@ object Innertube {
             pageId = pageId?.takeIf { it.isNotBlank() },
             authUser = authUser?.takeIf { it.isNotBlank() } ?: "0",
             clientVersion = version,
+            signedIn = true,
         )
         // The page's own visitor id, bound to this session — strictly better
         // than the anonymous one [fetchVisitorData] mints. See [visitorData].
@@ -322,9 +324,11 @@ object Innertube {
         Log.d(TAG, "adopted page scope: pageId=${pageId ?: "none"} authUser=${authUser ?: "0"}")
     }
 
-    /** The brand channel to send, chosen one first. */
-    private fun pageIdFor(session: SessionScope?): String? =
-        (channelOverride ?: return session?.pageId).pageId
+    /** The brand channel to send, chosen one first — never when the shell reported signed-out. */
+    private fun pageIdFor(session: SessionScope?): String? {
+        if (session == null || !session.signedIn) return null
+        return (channelOverride ?: return session.pageId).pageId
+    }
 
     /**
      * The account to send as `onBehalfOfUser`, chosen one first.
@@ -332,10 +336,18 @@ object Innertube {
      * No falling back to the shell's value once a channel has been chosen: the
      * shell's id names the default identity, and pairing it with another
      * channel's [pageId] describes an account/page combination that doesn't
-     * exist.
+     * exist. Never sent when [session] is signed out (sending an unbound
+     * `onBehalfOfUser` triggers HTTP 401 on every endpoint).
      */
-    private fun dataSyncIdFor(session: SessionScope?): String? =
-        (channelOverride ?: return session?.dataSyncId).dataSyncId
+    private fun dataSyncIdFor(session: SessionScope?): String? {
+        if (session == null || !session.signedIn) return null
+        return (channelOverride ?: return session.dataSyncId).dataSyncId
+    }
+
+    /** Marks the current cookie scope as signed-out so public read calls fall back to guest mode instead of looping 401. */
+    fun markSessionSignedOut() {
+        scope = SessionScope(null, null, "0", scope?.clientVersion, signedIn = false)
+    }
 
     /** Which account in the cookie jar, chosen channel's first. */
     private fun authUserFor(session: SessionScope?): String =
@@ -425,8 +437,9 @@ object Innertube {
         val clientVersion = CONFIG_CLIENT_VERSION.find(html)?.groupValues?.get(1)
         if (!signedIn) {
             Log.w(TAG, "music.youtube.com served a signed-out shell; not scoping requests")
-            // Still worth the client version — that part is true either way.
-            return clientVersion?.let { SessionScope(null, null, "0", it) }
+            // Still keep the client version and record signedIn=false so dead cookies and stale
+            // channelOverrides aren't sent to public browse/next/search calls (which would 401).
+            return SessionScope(null, null, "0", clientVersion, signedIn = false)
         }
 
         val pageId = CONFIG_PAGE_ID.find(html)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
@@ -1122,14 +1135,15 @@ object Innertube {
                 header("X-YouTube-Client-Name", WEB_REMIX_CLIENT_ID)
                 header("X-YouTube-Client-Version", clientVersion)
                 visitorData?.let { header("X-Goog-Visitor-Id", it) }
-                cookie?.let { c ->
-                    header("Cookie", c)
-                    // Which account in the jar, and which brand channel of it.
-                    // Both were fixed at "the first one" before — see
-                    // [SessionScope].
-                    header("X-Goog-AuthUser", authUserFor(session))
-                    pageIdFor(session)?.let { header("X-Goog-PageId", it) }
-                    sapisidFrom(c)?.let { header("Authorization", sapisidHash(it)) }
+                val sendCredentials = cookie != null &&
+                    (session == null || session.signedIn || endpoint.startsWith("account/"))
+                if (sendCredentials) {
+                    cookie?.let { c ->
+                        header("Cookie", c)
+                        header("X-Goog-AuthUser", authUserFor(session))
+                        pageIdFor(session)?.let { header("X-Goog-PageId", it) }
+                        sapisidFrom(c)?.let { header("Authorization", sapisidHash(it)) }
+                    }
                 }
                 setBody(
                     buildJsonObject {

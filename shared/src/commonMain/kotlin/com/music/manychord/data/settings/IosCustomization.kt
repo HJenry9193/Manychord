@@ -32,7 +32,8 @@ object IosCustomization {
         prefix = keyPrefix
         store = settings
         installed = true
-        language.value = settings.getString("app_language_override", defaultLanguage).let { if (it == "ko") "ko" else "en" }
+        val storedLang = settings.getStringOrNull("app_language_override")?.trim().orEmpty()
+        language.value = storedLang.ifBlank { defaultLanguage.ifBlank { "en" } }
         listOf("hide_party" to hideParty, "hide_video" to hideVideo,
             "open_player" to openPlayer, "download_likes" to downloadLikes, "keep_car_screen_on" to keepCarScreenOn,
             "separate_fonts" to separateFonts).forEach { (key, flow) ->
@@ -70,5 +71,15 @@ object IosCustomization {
         if (key in setOf("font_weight", "korean_weight", "latin_weight")) customFontWeightKeys.value = customFontWeightKeys.value + key
         flow.value = value
     }
-    fun setLanguage(value: String) { if (value in setOf("ko", "en")) { store?.putString("app_language_override", value); language.value = value } }
+    val SUPPORTED_LANGUAGES = setOf(
+        "ko", "en", "ja", "zh-Hans", "zh-Hant", "de", "es", "fr", "it", "pt", "ru", "id", "tr", "pl", "hi", "bn", "he", "th", "vi",
+    )
+
+    fun setLanguage(value: String) {
+        val norm = com.music.manychord.data.LocaleTags.normalizeAppTag(value)
+        if (norm in SUPPORTED_LANGUAGES) {
+            store?.putString("app_language_override", norm)
+            language.value = norm
+        }
+    }
 }

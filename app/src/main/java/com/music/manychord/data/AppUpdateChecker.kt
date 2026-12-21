@@ -65,6 +65,15 @@ object AppUpdateChecker {
     @Volatile
     private var downloadCancelled = false
 
+    private fun updateHttpClient() =
+        if (Http.configuredRoute.kind == com.music.manychord.data.AppProxyKind.WIREGUARD_LOCAL &&
+            !com.music.manychord.proxy.AppWireGuard.isBlocked
+        ) {
+            Http.directClient
+        } else {
+            Http.client
+        }
+
     suspend fun check() = withContext(Dispatchers.IO) {
         runCatching {
             val request = Request.Builder()
@@ -72,7 +81,7 @@ object AppUpdateChecker {
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "Manychord/${BuildConfig.VERSION_NAME}")
                 .build()
-            val body = Http.client.newCall(request).execute().use { response ->
+            val body = updateHttpClient().newCall(request).execute().use { response ->
                 if (!response.isSuccessful) null else response.body.string()
             } ?: return@runCatching
             val release = json.parseToJsonElement(body) as? JsonObject ?: return@runCatching
@@ -149,10 +158,10 @@ object AppUpdateChecker {
             val dir = File(context.cacheDir, CACHE_SUBDIR).apply { mkdirs() }
             // Drop anything left over from an earlier attempt.
             dir.listFiles()?.forEach { it.delete() }
-            val target = File(dir, "laya-${info.version}.apk")
+            val target = File(dir, "manychord-${info.version}.apk")
 
             val request = Request.Builder().url(url).build()
-            Http.client.newCall(request).execute().use { response ->
+            updateHttpClient().newCall(request).execute().use { response ->
                 check(response.isSuccessful) { "Download failed: HTTP ${response.code}" }
                 val body = response.body
                 val total = body.contentLength().takeIf { it > 0 }

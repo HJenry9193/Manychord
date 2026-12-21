@@ -73,15 +73,17 @@ object LyricsRepository {
         val searchArtist = combinedArtist.artistForLyricsSearch()
         rememberTrack(videoId, combinedTitle.ifBlank { searchTitle }, combinedArtist.ifBlank { searchArtist }, durationMs)
 
-        val cacheKey = cacheKeyFor(videoId, searchTitle, searchArtist, sequence, prioritizeSyllableSync)
+        val cacheKey = cacheKeyFor(videoId, searchTitle, searchArtist, durationMs, sequence, prioritizeSyllableSync)
         val cachedEntry = getCachedLookup(cacheKey)
         if (cachedEntry != null && onSourceStarted == null && onSourceResult == null) {
             return@coroutineScope cachedEntry.winner
         }
-        if (cachedEntry != null && cachedEntry.bySource.isNotEmpty()) {
-            cachedEntry.bySource.forEach { (src, res) ->
+        // Only short-circuit provider-sheet callbacks from cache when every requested source in
+        // `sequence` was actually evaluated (normal fast-pick cancels slower providers early).
+        if (cachedEntry != null && sequence.all { it in cachedEntry.bySource }) {
+            sequence.forEach { src ->
                 onSourceStarted?.invoke(src)
-                onSourceResult?.invoke(src, res)
+                onSourceResult?.invoke(src, cachedEntry.bySource[src])
             }
             return@coroutineScope cachedEntry.winner
         }
@@ -258,10 +260,13 @@ object LyricsRepository {
         videoId: String,
         title: String,
         artist: String,
+        durationMs: Long,
         sequence: List<LyricsSource>,
         prioritizeSyllableSync: Boolean,
     ): String = buildString {
         append(videoId.ifBlank { "$title|$artist" })
+        append('|')
+        append(if (durationMs > 0L) durationMs / 1000L else 0L)
         append('|')
         append(prioritizeSyllableSync)
         append('|')

@@ -26,7 +26,10 @@ internal object DesktopYouTubeSession {
 
     private val visitorData = AtomicReference<String?>(null)
     private val visitorPattern = Regex("""Cg[A-Za-z0-9_%-]{40,}""")
-    private val client = HttpClient(CIO)
+    private val client = com.music.manychord.platform.ktorClient {
+        followRedirects = true
+        expectSuccess = false
+    }
 
     /**
      * Whether the visitor id in hand came from the signed-in shell rather than being minted

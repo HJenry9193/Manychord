@@ -279,39 +279,47 @@ class CastRelay(
                 out.flush()
                 return
             }
-            copyExact(firstResp.body.byteStream(), out, firstEnd - start + 1L)
-        }
-
-        var cursor = firstEnd + 1L
-        while (cursor <= end) {
-            val chunkEnd = minOf(end, cursor + chunkSize - 1L)
-            val req = Request.Builder()
-                .url(target.url)
-                .get()
-                .apply {
-                    target.headers.forEach { (k, v) -> if (!k.equals("Range", ignoreCase = true)) header(k, v) }
-                    header("Accept-Encoding", "identity")
-                    header("Range", "bytes=$cursor-$chunkEnd")
-                }
-                .build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (resp.code != 200 && resp.code != 206) return
-                copyExact(resp.body.byteStream(), out, chunkEnd - cursor + 1L)
+            val firstCopied = copyExact(firstResp.body.byteStream(), out, firstEnd - start + 1L)
+            if (firstCopied <= 0L) {
+                out.flush()
+                return
             }
-            cursor = chunkEnd + 1L
+            var cursor = start + firstCopied
+            while (cursor <= end) {
+                val chunkEnd = minOf(end, cursor + chunkSize - 1L)
+                val req = Request.Builder()
+                    .url(target.url)
+                    .get()
+                    .apply {
+                        target.headers.forEach { (k, v) -> if (!k.equals("Range", ignoreCase = true)) header(k, v) }
+                        header("Accept-Encoding", "identity")
+                        header("Range", "bytes=$cursor-$chunkEnd")
+                    }
+                    .build()
+                var copied = 0L
+                httpClient.newCall(req).execute().use { resp ->
+                    if (resp.code != 200 && resp.code != 206) return
+                    copied = copyExact(resp.body.byteStream(), out, chunkEnd - cursor + 1L)
+                }
+                if (copied <= 0L) break
+                cursor += copied
+            }
+            out.flush()
         }
-        out.flush()
     }
 
-    private fun copyExact(input: InputStream, out: OutputStream, maxBytes: Long) {
+    private fun copyExact(input: InputStream, out: OutputStream, maxBytes: Long): Long {
         val buf = ByteArray(64 * 1024)
         var left = maxBytes
+        var total = 0L
         while (left > 0L) {
             val n = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
             if (n <= 0) break
             out.write(buf, 0, n)
             left -= n
+            total += n
         }
+        return total
     }
 
     private fun selectClient(url: String): OkHttpClient {

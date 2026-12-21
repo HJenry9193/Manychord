@@ -155,11 +155,12 @@ internal data class DesktopAddonStream(
     /** Whether this rendition is behind a DRM scheme. */
     val isEncrypted: Boolean
         get() {
-            val element = encrypted as? JsonPrimitive ?: return false
-            element.booleanOrNull?.let { return it }
-            return element.content.isNotBlank() &&
-                !element.content.equals("false", ignoreCase = true) &&
-                !element.content.equals("none", ignoreCase = true)
+            val element = encrypted ?: return false
+            if (element is kotlinx.serialization.json.JsonNull) return false
+            val prim = element as? JsonPrimitive ?: return true
+            prim.booleanOrNull?.let { return it }
+            val text = prim.content.trim().lowercase(Locale.ROOT)
+            return text.isNotEmpty() && text !in setOf("false", "none", "null", "0", "no", "off", "clear", "unencrypted")
         }
 
     /** The demuxer the addon explicitly selected, including extensionless manifest URLs. */
@@ -713,10 +714,6 @@ internal object DesktopAddonSource {
         trackId: String,
         tier: String,
     ): DesktopStream? {
-        if (!playableUrl(url)) {
-            DesktopTrackLog.log("${config.displayName}: malformed stream URL; skipping it")
-            return null
-        }
         // Never sent a `?drm=`, so an encrypted answer is an addon ignoring the protocol.
         if (answer.isEncrypted) {
             DesktopTrackLog.log(
@@ -725,16 +722,59 @@ internal object DesktopAddonSource {
             return null
         }
         val client = client(config)
+        val trimmed = url.trim()
+        val resolvedDataManifest = materializeDataManifest(trimmed, trackId)
+        val resolvedUrl = when {
+            resolvedDataManifest != null -> resolvedDataManifest.first
+            trimmed.startsWith("/") -> client.baseUrl.trimEnd('/') + trimmed
+            else -> trimmed
+        }
+        if (resolvedDataManifest == null && !playableUrl(resolvedUrl)) {
+            DesktopTrackLog.log("${config.displayName}: malformed stream URL; skipping it")
+            return null
+        }
         return DesktopStream(
-            url = url,
-            format = formatOf(answer, url, tier),
+            url = resolvedUrl,
+            format = formatOf(answer, resolvedUrl, tier),
             // Served from the addon's own host, the stream is gated the way its API is.
-            headers = if (client.ownsHost(url)) mapOf("User-Agent" to client.userAgent) else emptyMap(),
+            headers = if (resolvedDataManifest == null && client.ownsHost(resolvedUrl)) {
+                mapOf("User-Agent" to client.userAgent)
+            } else {
+                emptyMap()
+            },
             sourceId = config.id,
             isDolbyAtmos = answer.isDolbyAtmos,
-            transport = answer.transport,
+            transport = answer.transport ?: resolvedDataManifest?.second,
             durationSec = rows[rowKey(config.id, trackId)]?.durationSec,
         )
+    }
+
+    private fun materializeDataManifest(raw: String, trackId: String): Pair<String, String>? {
+        if (!raw.startsWith("data:", ignoreCase = true)) return null
+        val comma = raw.indexOf(',')
+        if (comma <= 5) return null
+        val meta = raw.substring(5, comma).lowercase(Locale.ROOT)
+        val payload = raw.substring(comma + 1)
+        val transport = when {
+            meta.contains("dash+xml") || meta.contains("mpd") -> DesktopAddonStream.DASH
+            meta.contains("mpegurl") || meta.contains("m3u8") -> DesktopAddonStream.HLS
+            else -> return null
+        }
+        val bytes = runCatching {
+            if (meta.contains(";base64")) {
+                java.util.Base64.getDecoder().decode(payload.trim())
+            } else {
+                java.net.URLDecoder.decode(payload, "UTF-8").toByteArray(Charsets.UTF_8)
+            }
+        }.getOrNull() ?: return null
+        val ext = if (transport == DesktopAddonStream.DASH) "mpd" else "m3u8"
+        val safeId = trackId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(48)
+        val dir = java.io.File(System.getProperty("java.io.tmpdir"), "laya-manifests").apply { mkdirs() }
+        val file = java.io.File(dir, "addon-$safeId-${System.nanoTime()}.$ext").apply {
+            writeBytes(bytes)
+            deleteOnExit()
+        }
+        return file.absolutePath to transport
     }
 
     /**
@@ -783,9 +823,15 @@ internal object DesktopAddonSource {
 
     /** Only absolute HTTP(S) URLs may leave an addon and reach FFmpeg. */
     private fun playableUrl(url: String): Boolean = runCatching {
-        val parsed = java.net.URI.create(url)
-        parsed.host?.isNotBlank() == true && parsed.scheme.lowercase() in setOf("http", "https") &&
-            !url.contains("${parsed.scheme}://${parsed.scheme}://", ignoreCase = true)
+        if (url.contains("http://http://", ignoreCase = true) ||
+            url.contains("https://https://", ignoreCase = true) ||
+            url.contains("http://https://", ignoreCase = true) ||
+            url.contains("https://http://", ignoreCase = true)
+        ) return@runCatching false
+        val parsed = okhttp3.HttpUrl.run {
+            with(okhttp3.HttpUrl.Companion) { url.toHttpUrlOrNull() }
+        } ?: return@runCatching false
+        parsed.host.isNotBlank() && parsed.scheme in setOf("http", "https")
     }.getOrDefault(false)
 
     private fun rowKey(sourceId: String, trackId: String) = "$sourceId$trackId"

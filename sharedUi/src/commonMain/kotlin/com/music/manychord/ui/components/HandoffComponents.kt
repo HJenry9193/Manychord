@@ -89,6 +89,7 @@ fun deviceTypeLabel(type: String, isKo: Boolean): String = when (type) {
 fun HandoffLiveBanner(
     localVideoId: String?,
     isKo: Boolean,
+    localIsPlaying: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val remote by HandoffManager.primaryRemote.collectAsState()
@@ -98,6 +99,8 @@ fun HandoffLiveBanner(
     val active = remote?.takeIf {
         it.videoId.isNotBlank() &&
             it.title.isNotBlank() &&
+            !it.handedOff &&
+            (!localIsPlaying || it.isPlaying) &&
             it.videoId != localVideoId &&
             "${it.deviceId}:${it.videoId}" != dismissedKey
     }
@@ -265,6 +268,15 @@ fun HandoffSettingsDialog(
         }
     }
 
+    // Debounce device name persistence/network broadcast so typing doesn't bounce back on empty or flood ntfy.sh
+    LaunchedEffect(nameInput) {
+        val trimmed = nameInput.trim()
+        if (trimmed.isNotEmpty() && trimmed != savedDevName) {
+            delay(600L)
+            HandoffManager.updateDeviceProfile(trimmed, typeInput)
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -301,10 +313,7 @@ fun HandoffSettingsDialog(
                 // My device identity
                 OutlinedTextField(
                     value = nameInput,
-                    onValueChange = {
-                        nameInput = it
-                        HandoffManager.updateDeviceProfile(it, typeInput)
-                    },
+                    onValueChange = { nameInput = it },
                     label = { Text(if (isKo) "이 기기 이름" else "This device name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),

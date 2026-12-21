@@ -13,6 +13,8 @@ internal object DesktopTrackMatcher {
         val words: List<String>,
         val core: String,
         val versions: Set<String>,
+        val aliasWords: List<String> = emptyList(),
+        val aliasCore: String? = null,
     )
 
     fun best(candidates: List<Song>, target: Song): Song? = ranked(candidates, target).firstOrNull()
@@ -32,10 +34,23 @@ internal object DesktopTrackMatcher {
 
     /** What to ask a catalogue for, in the order to ask it. */
     fun queries(target: Song): List<String> {
-        val title = searchableTitle(target.title, target.artist)
+        val parts = parseTitle(target.title, target.artist)
+        val title = (parts.words + parts.versions).joinToString(" ")
         if (title.isBlank()) return emptyList()
-        val artist = primaryArtist(target.artist)
-        return if (artist.isBlank()) listOf(title) else listOf("$title $artist", title)
+        val artists = primaryArtists(target.artist)
+        val out = mutableListOf<String>()
+        val mainArtist = artists.firstOrNull().orEmpty()
+        if (mainArtist.isNotBlank()) out += "$title $mainArtist"
+        out += title
+        if (parts.aliasWords.isNotEmpty()) {
+            val aliasTitle = (parts.aliasWords + parts.versions).joinToString(" ")
+            val aliasArtist = artists.lastOrNull().orEmpty()
+            if (aliasArtist.isNotBlank()) out += "$aliasTitle $aliasArtist"
+            out += aliasTitle
+        } else if (artists.size > 1) {
+            out += "$title ${artists[1]}"
+        }
+        return out.distinct()
     }
 
     /** The title with the packaging taken off, version markers kept. */
@@ -44,13 +59,32 @@ internal object DesktopTrackMatcher {
 
     /** The first credited artist — who a catalogue is most likely to file the track under. */
     internal fun primaryArtist(artist: String): String =
-        artist.lowercase(Locale.ROOT).split(ARTIST_SEPARATOR).firstOrNull()?.trim().orEmpty()
+        primaryArtists(artist).firstOrNull().orEmpty()
+
+    private fun primaryArtists(artist: String): List<String> {
+        val first = artist.lowercase(Locale.ROOT).split(ARTIST_SEPARATOR).firstOrNull()?.trim().orEmpty()
+        if (first.isBlank()) return emptyList()
+        val out = mutableListOf<String>()
+        val paren = BRACKETED.find(first)
+        if (paren != null) {
+            val outside = first.removeRange(paren.range).trim()
+            val inside = paren.groupValues[1].trim()
+            if (outside.isNotBlank()) out += outside
+            if (inside.isNotBlank() && hasDifferentScript(outside, inside)) out += inside
+        } else {
+            out += first
+        }
+        return out.distinct()
+    }
 
     private fun score(candidate: Song, target: Song): Int? {
         val wanted = parseTitle(target.title, target.artist)
         val got = parseTitle(candidate.title, candidate.artist)
         if (wanted.core.isEmpty() || got.core.isEmpty()) return null
-        if (wanted.core != got.core) return null
+        val coreMatches = wanted.core == got.core ||
+            (wanted.aliasCore != null && (wanted.aliasCore == got.core || wanted.aliasCore == got.aliasCore)) ||
+            (got.aliasCore != null && wanted.core == got.aliasCore)
+        if (!coreMatches) return null
         // Direction matters both ways round: asking for the album cut must not land on the live
         // take, and asking for the live take must not land on the album cut.
         if (wanted.versions != got.versions) return null
@@ -82,21 +116,22 @@ internal object DesktopTrackMatcher {
     /** A title split into its core words and the qualifiers around them. */
     internal fun parseTitle(raw: String, artist: String = ""): TitleParts {
         val versions = sortedSetOf<String>()
+        val bracketCandidates = mutableListOf<List<String>>()
         var text = raw.lowercase(Locale.ROOT).replace("&", " and ")
 
         // Bracketed asides, innermost first: (From "Awarapan 2"), [Official Audio], (Live at
-        // Wembley).
+        // Wembley), or bilingual aliases like '옥탑방 (Rooftop)'.
         repeat(BRACKET_PASSES) {
             if (!BRACKETED.containsMatchIn(text)) return@repeat
             text = BRACKETED.replace(text) { match ->
-                classify(match.groupValues[1], versions)
+                classify(match.groupValues[1], versions, bracketCandidates)
                 " "
             }
         }
         // An unbalanced bracket — a title truncated mid-aside — takes the rest of the line with it
         // rather than leaving half an aside in the core.
         text.indexOfFirst { it == '(' || it == '[' }.takeIf { it >= 0 }?.let { open ->
-            classify(text.substring(open), versions)
+            classify(text.substring(open), versions, null)
             text = text.substring(0, open)
         }
         // Dash- and pipe-separated tails.
@@ -105,10 +140,10 @@ internal object DesktopTrackMatcher {
             val head = text.substring(0, dash.range.first)
             val tail = text.substring(dash.range.last + 1)
             text = if (isArtistName(head, artist)) {
-                classify(head, versions)
+                classify(head, versions, null)
                 tail
             } else {
-                classify(tail, versions)
+                classify(tail, versions, null)
                 head
             }
         }
@@ -122,18 +157,51 @@ internal object DesktopTrackMatcher {
         while (words.size > 1 && words.last() in TRAILING_NOISE) {
             words = words.dropLast(1)
         }
-        return TitleParts(words = words, core = words.joinToString(""), versions = versions)
+        val core = words.joinToString("")
+        val alias = bracketCandidates.firstOrNull { candidate ->
+            val candidateCore = candidate.joinToString("")
+            candidateCore.isNotEmpty() && hasDifferentScript(core, candidateCore)
+        }.orEmpty()
+        return TitleParts(
+            words = words,
+            core = core,
+            versions = versions,
+            aliasWords = alias,
+            aliasCore = alias.joinToString("").takeIf { it.isNotEmpty() },
+        )
     }
 
-    /** Files one dropped segment under [versions], or discards it. */
-    private fun classify(segment: String, versions: MutableSet<String>) {
+    /** Files one dropped segment under [versions], records a potential bilingual alias, or discards it. */
+    private fun classify(
+        segment: String,
+        versions: MutableSet<String>,
+        aliasCandidates: MutableList<List<String>>?,
+    ) {
         val words = segment.split(WORD_SEPARATOR)
             .map { it.replace(NON_ALNUM, "") }
             .filter { it.isNotEmpty() }
         if (words.isEmpty()) return
-        if (words.joinToString("") in NEUTRAL_SEGMENTS) return
+        val joined = words.joinToString("")
+        if (joined in NEUTRAL_SEGMENTS) return
         val marks = words.filter { it in VERSION_WORDS }
-        if (marks.isNotEmpty()) versions += marks
+        if (marks.isNotEmpty()) {
+            versions += marks
+            return
+        }
+        if (aliasCandidates != null &&
+            words.none { it in PACKAGING_WORDS || it in TRAILING_NOISE } &&
+            !segment.contains('"') &&
+            !segment.contains('\'')
+        ) {
+            aliasCandidates += words
+        }
+    }
+
+    private fun hasDifferentScript(a: String, b: String): Boolean {
+        if (a.isBlank() || b.isBlank()) return false
+        val aNonAscii = a.any { it.code > 0x7F }
+        val bNonAscii = b.any { it.code > 0x7F }
+        return aNonAscii != bNonAscii
     }
 
     private fun isArtistName(text: String, artist: String): Boolean {
@@ -151,11 +219,11 @@ internal object DesktopTrackMatcher {
         val normalized = value.lowercase(Locale.ROOT).trim()
         if (normalized.isUnknownArtist()) return emptySet()
         return normalized
-            .split(ARTIST_SEPARATOR)
+            .split(ARTIST_NAME_SPLIT)
             .map { name ->
                 name.split(WORD_SEPARATOR)
                     .map { it.replace(NON_ALNUM, "") }
-                    .filter { it.length > 1 }
+                    .filter { it.length > 1 || it.any { ch -> ch.code > 0x7F } }
             }
             .filter { it.isNotEmpty() }
             .toSet()
@@ -165,7 +233,8 @@ internal object DesktopTrackMatcher {
         this in setOf("unknown", "unknown artist", "unknown artist(s)")
 
     private fun sameArtist(first: List<String>, second: List<String>): Boolean =
-        containsWords(first, second) || containsWords(second, first)
+        containsWords(first, second) || containsWords(second, first) ||
+            first.joinToString("") == second.joinToString("")
 
     private fun containsWords(outer: List<String>, inner: List<String>): Boolean =
         inner.isNotEmpty() && inner.size <= outer.size &&
@@ -177,12 +246,18 @@ internal object DesktopTrackMatcher {
     private const val DASH_PASSES = 3
 
     private val WORD_SEPARATOR = Regex("""[\s.·]+""")
-    private val NON_ALNUM = Regex("""[^a-z0-9]""")
+    private val NON_ALNUM = Regex("""[^\p{L}\p{N}]""")
     private val BRACKETED = Regex("""[(\[]([^()\[\]]*)[)\]]""")
     private val DASH = Regex("""\s+[-–—|]+\s+""")
     private val FEATURING = Regex("""\b(feat|ft|featuring|with)\b.*""")
     private val ARTIST_SEPARATOR =
         Regex("""\s*(?:[,&/;·|]|\band\b|\bx\b|\bvs\.?\b|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bwith\b)\s*""")
+    private val ARTIST_NAME_SPLIT =
+        Regex("""\s*(?:[,&/;·|()\[\]]|\band\b|\bx\b|\bvs\.?\b|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bwith\b)\s*""")
+
+    private val PACKAGING_WORDS = setOf(
+        "from", "feat", "ft", "featuring", "prod", "produced", "by", "ver", "mv", "pv", "remastered", "remaster",
+    )
 
     private val VERSION_WORDS = setOf(
         "remix", "remixes", "rmx", "refix", "flip", "bootleg", "mashup", "medley",

@@ -155,14 +155,16 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         av_dict_set(options, "reconnect_delay_max", "5", 0)
         av_dict_set(options, "rw_timeout", "15000000", 0)
         // A manifest saved to disk (Tidal's DASH, e.g. `/tmp/...` or `C:\Users\...\Temp\...`) may only
-        // fetch file/crypto/data by default; its segments are https.
+        // fetch file/crypto/data by default; its segments are https (and httpproxy when proxied).
         val isHttpUrl = url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
+        val openUrl = if (!windowed && !isHttpUrl && transport != null) url.replace('\\', '/') else url
         if (transport != null && !isHttpUrl) {
-            av_dict_set(options, "protocol_whitelist", "file,http,https,tcp,tls,crypto,data", 0)
+            av_dict_set(options, "protocol_whitelist", "file,http,https,httpproxy,tcp,tls,crypto,data", 0)
         }
-        // Route FFmpeg's direct HTTPS fetches (HLS, Tidal DASH segments, Qobuz, JioSaavn) through
-        // the active app-local WireGuard CONNECT proxy when whole-app VPN is running.
-        if (!windowed && (isHttpUrl || transport != null)) {
+        // Route FFmpeg's direct HTTP(S) opens through the active WireGuard CONNECT proxy when running.
+        // Local manifest files (!isHttpUrl, e.g. Tidal DASH .mpd) open directly so FFmpeg's FileContext
+        // and non-blocked Tidal CDNs are not disrupted by http_proxy option mismatches.
+        if (!windowed && isHttpUrl) {
             DesktopLoginProxy.activeHttpProxyUrl()?.let { proxyUrl ->
                 av_dict_set(options, "http_proxy", proxyUrl, 0)
             }
@@ -175,7 +177,7 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
             DesktopAddonStream.DASH -> av_find_input_format("dash")
             else -> null
         }
-        val status = avformat_open_input(opened, if (windowed) null as String? else url, inputFormat, options)
+        val status = avformat_open_input(opened, if (windowed) null as String? else openUrl, inputFormat, options)
         check(status >= 0) { "could not open stream (${describe(status)})" }
         format = opened
         check(avformat_find_stream_info(opened, null as AVDictionary?) >= 0) { "no stream info" }

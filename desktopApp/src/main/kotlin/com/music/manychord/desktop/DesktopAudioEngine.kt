@@ -268,7 +268,12 @@ class DesktopPlaybackEngine(
         commands += Command.Flush
         searchingBetterFor = null
         incomingSearchingFor = null
-        _state.value = DesktopPlaybackState(song = song, volume = volume, isLoading = true)
+        _state.value = DesktopPlaybackState(
+            song = song,
+            positionMs = startAtMs.coerceAtLeast(0L),
+            volume = volume,
+            isLoading = true,
+        )
         resolveJob = scope.launch {
             // Only when the file is really there: a download record can outlive the file it names,
             // and handing the decoder a path that is not there fails as "could not open stream"
@@ -289,7 +294,7 @@ class DesktopPlaybackEngine(
                             commands += Command.Start(track, playWhenReady)
                             live.pendingSubstitute?.let { watchForUpgrade(song, it) }
                         },
-                        onFailure = { failure -> retryAfterFailure(song, playWhenReady, live.stream, failure) },
+                        onFailure = { failure -> retryAfterFailure(song, playWhenReady, live.stream, startAtMs, failure) },
                     )
                 },
                 onFailure = { failure ->
@@ -317,7 +322,11 @@ class DesktopPlaybackEngine(
                 windowed = stream.windowedReads,
                 transport = stream.transport,
             ).map {
-                if (startAtMs > 0) decoder.seek(startAtMs * 1_000)
+                val actualStartUs = if (startAtMs > 0 && decoder.seek(startAtMs * 1_000)) {
+                    startAtMs * 1_000
+                } else {
+                    0L
+                }
                 // From here the decoder belongs to its own read-ahead thread: the audio thread only
                 // ever takes what has already been decoded, so a slow network read is not a gap.
                 val ahead = DesktopDecodeAhead(
@@ -325,16 +334,22 @@ class DesktopPlaybackEngine(
                     outputFormat = decoder.outputFormat,
                     durationUs = decoder.durationUs,
                     measuredFormat = decoder.measuredFormat,
-                    name = "Laya-Decode ${song.title.take(24)}",
+                    name = "Manychord-Decode ${song.title.take(24)}",
                 )
-                Track(song, ahead, stream, startAtMs * 1_000).also(::bindKaraoke)
+                Track(song, ahead, stream, actualStartUs).also(::bindKaraoke)
             }.onFailure { decoder.close() }
         }
 
     /**
      * A source that cannot actually be decoded is struck off and the track asked for again, once.
      */
-    private fun retryAfterFailure(song: Song, playWhenReady: Boolean, stream: DesktopStream, failure: Throwable) {
+    private fun retryAfterFailure(
+        song: Song,
+        playWhenReady: Boolean,
+        stream: DesktopStream,
+        startAtMs: Long,
+        failure: Throwable,
+    ) {
         // If YouTube's single InnerTubeX profile URL failed mid-open, StreamResolver.onPlaybackRefused
         // already excluded that profile — retry YouTube once with its next client profile before giving up!
         if (retryingSongId != song.videoId) {
@@ -342,7 +357,7 @@ class DesktopPlaybackEngine(
             DesktopTrackLog.log("could not decode '${song.title}' from ${DesktopMusicSources.sourceNameFor(stream)}: ${failure.message}")
             val excludeSource = stream.sourceId?.takeIf { it != "youtube" }
             excludeSource?.let { refusedSources[song.videoId] = it }
-            loadInternal(song, playWhenReady, excludedSourceId = excludeSource, priorFailure = failure)
+            loadInternal(song, playWhenReady, excludedSourceId = excludeSource, startAtMs = startAtMs, priorFailure = failure)
         } else {
             _state.value = DesktopPlaybackState(
                 song = song,
@@ -1933,6 +1948,15 @@ class DesktopPlaybackEngine(
     }
 
     private fun closeEverything() {
+        while (true) {
+            when (val cmd = commands.poll() ?: break) {
+                is Command.Start -> cmd.track.decoder.close()
+                is Command.ReplaceCurrent -> cmd.track.decoder.close()
+                is Command.Upcoming -> cmd.track.decoder.close()
+                is Command.ReplaceUpcoming -> cmd.track.decoder.close()
+                else -> {}
+            }
+        }
         current?.decoder?.close()
         upcoming?.decoder?.close()
         current = null

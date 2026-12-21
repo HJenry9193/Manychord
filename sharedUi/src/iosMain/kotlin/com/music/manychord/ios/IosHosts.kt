@@ -40,7 +40,10 @@ import kotlinx.coroutines.launch
 /** Everything not overridden is hidden on iOS; Phase 5/6 fill in accounts, Listen Together, downloads. */
 internal object IosSettingsHost : SettingsHost {
     @Composable
-    override fun appLanguageName(): String = if (com.music.manychord.data.settings.IosCustomization.language.collectAsState().value == "ko") "한국어" else "English"
+    override fun appLanguageName(): String {
+        val tag = com.music.manychord.data.settings.IosCustomization.language.collectAsState().value
+        return iosLanguageDisplayName(tag)
+    }
     override val hasEngineOptions = false // the AVPlayer engine has none of these yet
     override val hasCrossfade = true
     override val hasAutomix = true
@@ -53,8 +56,9 @@ internal object IosSettingsHost : SettingsHost {
     override val hasCacheFolder = false
     override val musicVideoInMiniPlayer = true
     override val hasQualityOptions = true // the Wi-Fi / mobile-data ceilings decide whether addons are asked
-    override val appUpdateRow: (@Composable () -> Unit)?
-        get() = if (IosUpdateChecker.available.value != null) ({ IosUpdateRow() }) else null
+    override val appUpdateRow: (@Composable () -> Unit) = { IosUpdateRow() }
+    @Composable
+    override fun hasAppUpdate(): Boolean = IosUpdateChecker.available.collectAsState().value != null
     override val appIconRow: (@Composable () -> Unit)?
         get() = if (IosAppIcon.supported) ({ IosAppIconPicker() }) else null
     @Composable
@@ -141,7 +145,7 @@ internal object IosSettingsHost : SettingsHost {
         }
     @Composable
     override fun versionName() =
-        NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: "1.0.47"
+        NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: "1.0.48"
 }
 
 internal object IosAppUiHost : AppUiHost {

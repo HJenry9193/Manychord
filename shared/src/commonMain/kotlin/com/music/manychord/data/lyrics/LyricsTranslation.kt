@@ -169,11 +169,13 @@ object LyricsTranslation {
 
         // Only short-circuit as SameLanguage("ko") when >= 80% of letters are Hangul, so bilingual
         // K-pop tracks that are 40-65% English still translate their English verses into Korean!
-        val ttmlTranslated = TtmlLyrics.translateFromAnnotations(lines, target)
-            ?: SpicyLyrics.translateFromAnnotations(lines)
-        if (canonicalLanguage(target) == "ko" && ttmlTranslated == null && isPredominantlyHangul(slots)) {
+        val targetCanon = canonicalLanguage(target)
+        if (targetCanon == "ko" && isPredominantlyHangul(slots)) {
             return Result.SameLanguage("ko")
         }
+        // SpicyLyrics carries untagged English annotations; only use them when English is requested.
+        val ttmlTranslated = TtmlLyrics.translateFromAnnotations(lines, target)
+            ?: SpicyLyrics.translateFromAnnotations(lines).takeIf { targetCanon == "en" }
 
         val mxm = Musixmatch.translate(
             title = resolvedTitle,
@@ -185,6 +187,9 @@ object LyricsTranslation {
         )
 
         if (mxm != null) {
+            if (mxm.sameLanguage && ttmlTranslated == null) {
+                return Result.SameLanguage(mxm.sourceLanguage)
+            }
             val mergedLines = if (ttmlTranslated != null && ttmlTranslated.size == mxm.lines.size) {
                 mxm.lines.mapIndexed { idx, mxmLine ->
                     val origLine = lines.getOrNull(idx) ?: return@mapIndexed mxmLine
@@ -198,43 +203,66 @@ object LyricsTranslation {
             }
 
             val translatedSlots = flatten(mergedLines)
-            if (translatedSlots.size == slots.size) {
-                val translatedTexts = translatedSlots.map { it.text }
+            val finalLines = if (translatedSlots.size == slots.size) {
+                val filledTexts = fillUntranslatedSlots(slots, translatedSlots.map { it.text }, target)
                 val entry = CachedTranslation(
                     sourceLanguage = mxm.sourceLanguage,
                     targetLanguage = target,
-                    texts = translatedTexts,
+                    texts = filledTexts,
                 )
                 memory.put(cacheKey, entry)
                 writeCache(cacheKey, entry)
+                rebuild(lines, slots, filledTexts)
+            } else {
+                mergedLines
             }
 
-            return if (mxm.sameLanguage && ttmlTranslated == null) {
-                Result.SameLanguage(mxm.sourceLanguage)
-            } else {
-                Result.Translated(
-                    lines = mergedLines,
-                    sourceLanguage = mxm.sourceLanguage,
-                    fromCache = false,
-                )
-            }
+            return Result.Translated(
+                lines = finalLines,
+                sourceLanguage = mxm.sourceLanguage,
+                fromCache = false,
+            )
         }
 
         if (ttmlTranslated != null) {
             val translatedSlots = flatten(ttmlTranslated)
-            if (translatedSlots.size == slots.size) {
-                val translatedTexts = translatedSlots.map { it.text }
+            val finalLines = if (translatedSlots.size == slots.size) {
+                val filledTexts = fillUntranslatedSlots(slots, translatedSlots.map { it.text }, target)
                 val entry = CachedTranslation(
                     sourceLanguage = "und",
                     targetLanguage = target,
-                    texts = translatedTexts,
+                    texts = filledTexts,
                 )
                 memory.put(cacheKey, entry)
                 writeCache(cacheKey, entry)
+                rebuild(lines, slots, filledTexts)
+            } else {
+                ttmlTranslated
             }
             return Result.Translated(
-                lines = ttmlTranslated,
+                lines = finalLines,
                 sourceLanguage = "und",
+                fromCache = false,
+            )
+        }
+
+        // Fallback to direct batch translation via Google Translate when neither Musixmatch nor TTML
+        // has a community translation for this song/language.
+        val gtx = translateSlotsViaGtx(slots, target)
+        if (gtx != null) {
+            if (sameLanguage(gtx.second, target)) {
+                return Result.SameLanguage(gtx.second)
+            }
+            val entry = CachedTranslation(
+                sourceLanguage = gtx.second,
+                targetLanguage = target,
+                texts = gtx.first,
+            )
+            memory.put(cacheKey, entry)
+            writeCache(cacheKey, entry)
+            return Result.Translated(
+                lines = rebuild(lines, slots, gtx.first),
+                sourceLanguage = gtx.second,
                 fromCache = false,
             )
         }
@@ -456,6 +484,81 @@ object LyricsTranslation {
     }
 
     private fun marker(index: Int): String = "\uE000${index.toString().padStart(4, '0')}\uE001"
+
+    private suspend fun fillUntranslatedSlots(
+        slots: List<TextSlot>,
+        currentTexts: List<String>,
+        target: String,
+    ): List<String> {
+        val missingIndices = slots.indices.filter { idx ->
+            !slots[idx].sectionHeader && comparable(currentTexts[idx]) == comparable(slots[idx].text)
+        }
+        if (missingIndices.isEmpty()) return currentTexts
+        val missingSlots = missingIndices.map { slots[it] }
+        val filled = translateSlotsViaGtx(missingSlots, target)?.first ?: return currentTexts
+        if (filled.size != missingIndices.size) return currentTexts
+        val out = currentTexts.toMutableList()
+        missingIndices.forEachIndexed { i, slotIdx -> out[slotIdx] = filled[i] }
+        return out
+    }
+
+    private suspend fun translateSlotsViaGtx(slots: List<TextSlot>, target: String): Pair<List<String>, String>? {
+        val out = ArrayList<String>(slots.size)
+        var detectedSource = ""
+        for (batch in batches(slots)) {
+            val answer = requestTranslationBatch(batch, target) ?: return null
+            out += answer.translations
+            if (detectedSource.isBlank() && answer.sourceLanguage.isNotBlank()) detectedSource = answer.sourceLanguage
+        }
+        if (out.size != slots.size) return null
+        if (unchangedWeight(slots, out) == slots.sumOf { it.text.length }) return null
+        return out to detectedSource.ifBlank { "und" }
+    }
+
+    private suspend fun requestTranslationBatch(batch: Batch, target: String): BatchAnswer? {
+        val form = listOf(
+            "client" to "gtx",
+            "sl" to "auto",
+            "tl" to target,
+            "dt" to "t",
+            "q" to batch.payload,
+        )
+        val response = try {
+            withContext(ioDispatcher) {
+                val r = NetHttp.execute(
+                    HttpRequest(
+                        url = ENDPOINT,
+                        method = "POST",
+                        headers = mapOf(
+                            "User-Agent" to "Manychord/1.0",
+                            "Accept" to "application/json",
+                        ),
+                        body = form.formUrlEncode().encodeToByteArray(),
+                        contentType = "application/x-www-form-urlencoded",
+                        callTimeoutMs = 12_000L,
+                        connectTimeoutMs = 5_000L,
+                        bypassProxy = true,
+                    ),
+                )
+                if (r.isSuccessful) r.text() else null
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: HttpException) {
+            null
+        } ?: return null
+
+        return runCatching {
+            val root = json.parseToJsonElement(response).jsonArray
+            val translatedBody = root[0].jsonArray.joinToString(separator = "") { segment ->
+                segment.jsonArray.getOrNull(0)?.jsonPrimitive?.contentOrNull.orEmpty()
+            }
+            val source = root.getOrNull(2)?.jsonPrimitive?.contentOrNull.orEmpty()
+            val parts = splitMarked(translatedBody).map { it.trim().trim(',') }
+            if (parts.size != batch.slots.size || parts.any { it.isBlank() }) return@runCatching null
+            BatchAnswer(parts, source, batch.payload.length)
+        }.getOrNull()
+    }
 
     private suspend fun requestRomanizationBatch(batch: Batch, target: String): BatchAnswer? {
         val form = listOf(

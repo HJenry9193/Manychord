@@ -299,11 +299,12 @@ data class AddonStream(
      */
     val isEncrypted: Boolean
         get() {
-            val element = encrypted as? JsonPrimitive ?: return false
-            element.booleanOrNull?.let { return it }
-            return element.content.isNotBlank() &&
-                !element.content.equals("false", ignoreCase = true) &&
-                !element.content.equals("none", ignoreCase = true)
+            val element = encrypted ?: return false
+            if (element is kotlinx.serialization.json.JsonNull) return false
+            val prim = element as? JsonPrimitive ?: return true
+            prim.booleanOrNull?.let { return it }
+            val text = prim.content.trim().lowercase()
+            return text.isNotEmpty() && text !in setOf("false", "none", "null", "0", "no", "off", "clear", "unencrypted")
         }
 
     /**

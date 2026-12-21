@@ -1273,14 +1273,26 @@ object YtMusicRepository {
         withContext(ioDispatcher) {
             runCatching { block() }.recoverCatching { failure ->
                 // Context cookies can rotate while a process is alive. Refresh
-                // once and retry; never loop or silently sign the listener out.
+                // once and retry; if still rejected with 401 on a read call,
+                // mark the stale cookie scope signed-out so guest browsing/radio works.
                 val rejected = failure.message?.contains("401") == true ||
                     failure.message?.contains("403") == true ||
                     failure.message?.contains("rejected", true) == true
                 if (!rejected || Innertube.cookie == null) throw failure
                 Log.w(TAG, "$label rejected; refreshing active session context once")
                 Innertube.refreshSessionScope()
-                block()
+                try {
+                    block()
+                } catch (secondFailure: Throwable) {
+                    if (secondFailure is CancellationException) throw secondFailure
+                    if (secondFailure.message?.contains("401") == true) {
+                        Log.w(TAG, "$label still 401 after refresh; falling back to unauthenticated scope")
+                        Innertube.markSessionSignedOut()
+                        block()
+                    } else {
+                        throw secondFailure
+                    }
+                }
             }
                 // runCatching catches Throwable, cancellation included, which
                 // would turn "the user typed another letter" into a failed

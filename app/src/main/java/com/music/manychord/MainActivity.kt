@@ -4103,7 +4103,8 @@ private fun LayaApp(
                 ) {
                     com.music.manychord.ui.components.HandoffLiveBanner(
                         localVideoId = player.song?.videoId,
-                        isKo = java.util.Locale.getDefault().language == "ko",
+                        localIsPlaying = player.isPlaying,
+                        isKo = (androidx.appcompat.app.AppCompatDelegate.getApplicationLocales().get(0) ?: java.util.Locale.getDefault()).language == "ko",
                     )
                     QueueActionNoticeHost(queueNotice)
                     // Liquid glass replaces the two stacked bars with the single
@@ -4151,7 +4152,8 @@ private fun LayaApp(
                 ) {
                     com.music.manychord.ui.components.HandoffLiveBanner(
                         localVideoId = player.song?.videoId,
-                        isKo = java.util.Locale.getDefault().language == "ko",
+                        localIsPlaying = player.isPlaying,
+                        isKo = (androidx.appcompat.app.AppCompatDelegate.getApplicationLocales().get(0) ?: java.util.Locale.getDefault()).language == "ko",
                     )
                     QueueActionNoticeHost(queueNotice)
                     player.song?.let { song ->

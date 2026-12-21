@@ -56,6 +56,7 @@ interface SettingsHost {
     val hasLiveActivityLyrics: Boolean get() = false
     val appIconRow: (@Composable () -> Unit)? get() = null
     val appUpdateRow: (@Composable () -> Unit)? get() = null
+    @Composable fun hasAppUpdate(): Boolean = appUpdateRow != null
 
     @Composable fun versionName(): String = ""
     @Composable fun appLanguageName(): String = ""

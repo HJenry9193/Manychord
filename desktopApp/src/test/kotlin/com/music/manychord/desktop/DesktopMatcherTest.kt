@@ -92,4 +92,18 @@ class DesktopMatcherTest {
         assertEquals("mithoon", DesktopTrackMatcher.primaryArtist("Mithoon, Saaj Bhatt & Sayeed Quadri"))
         assertEquals("arijit singh", DesktopTrackMatcher.primaryArtist("Arijit Singh feat. Someone"))
     }
+
+    @Test
+    fun koreanAndBilingualTracksProduceQueriesAndMatchBothScripts() {
+        val target = Song("v", "옥탑방 (Rooftop)", "엔플라잉 (N.Flying)", null, durationText = "3:30")
+        val queries = DesktopTrackMatcher.queries(target)
+        assertEquals(
+            listOf("옥탑방 엔플라잉", "옥탑방", "rooftop n.flying", "rooftop"),
+            queries,
+        )
+        val englishRow = Song("tidal:1", "Rooftop", "N.Flying", null, durationText = "3:30")
+        val koreanRow = Song("qobuz:1", "옥탑방", "엔플라잉", null, durationText = "3:30")
+        assertNotNull(DesktopTrackMatcher.best(listOf(englishRow), target))
+        assertNotNull(DesktopTrackMatcher.best(listOf(koreanRow), target))
+    }
 }

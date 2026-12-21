@@ -107,6 +107,7 @@ private fun desktopDeviceLabel(type: String, isKo: Boolean): String = when (type
 @Composable
 internal fun DesktopHandoffLiveBanner(
     localVideoId: String?,
+    localIsPlaying: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val isKo = DesktopStrings.resolvedTag().startsWith("ko", ignoreCase = true)
@@ -117,6 +118,8 @@ internal fun DesktopHandoffLiveBanner(
     val active = remote?.takeIf {
         it.videoId.isNotBlank() &&
             it.title.isNotBlank() &&
+            !it.handedOff &&
+            (!localIsPlaying || it.isPlaying) &&
             it.videoId != localVideoId &&
             "${it.deviceId}:${it.videoId}" != dismissedKey
     }
@@ -256,6 +259,14 @@ internal fun DesktopHandoffPage(onDismiss: () -> Unit) {
         }
     }
 
+    LaunchedEffect(nameInput) {
+        val trimmed = nameInput.trim()
+        if (trimmed.isNotEmpty() && trimmed != savedDevName) {
+            delay(600L)
+            HandoffManager.updateDeviceProfile(trimmed, typeInput)
+        }
+    }
+
     DesktopSettingsPageFrame {
         Column(
             modifier = Modifier
@@ -306,10 +317,7 @@ internal fun DesktopHandoffPage(onDismiss: () -> Unit) {
             ) {
                 OutlinedTextField(
                     value = nameInput,
-                    onValueChange = {
-                        nameInput = it
-                        HandoffManager.updateDeviceProfile(it, typeInput)
-                    },
+                    onValueChange = { nameInput = it },
                     label = { Text(if (isKo) "이 기기 이름" else "This device name") },
                     singleLine = true,
                     modifier = Modifier.weight(1f),

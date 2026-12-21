@@ -1982,8 +1982,10 @@ fun LayaDesktopApp() {
         )
         onDispose {}
     }
-    LaunchedEffect(playback.song?.videoId, playback.isPlaying, playback.positionMs / 3_000L) {
-        com.music.manychord.data.handoff.HandoffManager.notifyLocalPlaybackChanged()
+    LaunchedEffect(playback.song?.videoId, playback.isPlaying, playback.isLoading, playback.positionMs / 3_000L) {
+        if (!playback.isLoading) {
+            com.music.manychord.data.handoff.HandoffManager.notifyLocalPlaybackChanged()
+        }
     }
 
     // The audio/video switch, as the phone's: the playing track's other cut — its music video or
@@ -4872,6 +4874,7 @@ fun LayaDesktopApp() {
                     }
                     DesktopHandoffLiveBanner(
                         localVideoId = playback.song?.videoId,
+                        localIsPlaying = playback.isPlaying,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 16.dp + contentPadding.calculateBottomPadding()),

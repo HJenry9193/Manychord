@@ -200,7 +200,7 @@ struct PosterArtwork {
 
 struct PosterFace {
     let snapshot: LayaWidgetSnapshot
-    var title: String { snapshot.hasTrack ? snapshot.title : "Laya" }
+    var title: String { snapshot.hasTrack ? snapshot.title : "Manychord" }
     var artist: String? { snapshot.artist.isEmpty ? nil : snapshot.artist }
     var hasTrack: Bool { snapshot.hasTrack }
     var toggleSymbol: String { snapshot.isPlaying ? "pause.fill" : "play.fill" }

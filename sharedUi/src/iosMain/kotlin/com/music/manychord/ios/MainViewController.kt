@@ -179,12 +179,20 @@ fun bootstrapIosRuntime(
     StreamResolver.maxKbps = { AppSettings.effectiveAudioQuality.maxKbps }
     StreamResolver.premiumAudio = { AppSettings.youtubePremiumAudio.value }
     IosSongCache.install(engine, mainScope)
+    val rawSystemLang = com.music.manychord.data.LocaleTags.normalizeAppTag(com.music.manychord.platform.systemLanguageTag())
     com.music.manychord.data.settings.IosCustomization.install(
         NSUserDefaultsSettings(defaults),
-        if (com.music.manychord.platform.systemLanguageTag().startsWith("ko")) "ko" else "en",
+        rawSystemLang.ifBlank { "en" },
         defaultFontSize = if (platform.UIKit.UIDevice.currentDevice.userInterfaceIdiom == platform.UIKit.UIUserInterfaceIdiomPad) 48 else 34,
     )
-    IosNative.host?.applyLanguage(com.music.manychord.data.settings.IosCustomization.language.value)
+    com.music.manychord.data.innertube.Innertube.appLanguage = {
+        com.music.manychord.data.settings.IosCustomization.language.value.ifBlank {
+            com.music.manychord.platform.systemLanguageTag()
+        }
+    }
+    if (defaults.objectForKey("app_language_override") != null) {
+        IosNative.host?.applyLanguage(com.music.manychord.data.settings.IosCustomization.language.value)
+    }
     IosNative.host?.setCarScreenOn(com.music.manychord.data.settings.IosCustomization.keepCarScreenOn.value)
     IosCacheCleaner.clearIfDue()
     mainScope.launch { com.music.manychord.data.canvas.ArtistSignatureRepository.refreshServer() }
@@ -199,6 +207,13 @@ fun bootstrapIosRuntime(
         defaultDeviceName = platform.UIKit.UIDevice.currentDevice.name.ifBlank { if (isPad) "iPad" else "iPhone" },
         defaultDeviceType = if (isPad) "tablet" else "phone",
     )
+    platform.Foundation.NSNotificationCenter.defaultCenter.addObserverForName(
+        name = platform.UIKit.UIApplicationWillEnterForegroundNotification,
+        `object` = null,
+        queue = platform.Foundation.NSOperationQueue.mainQueue,
+    ) { _ ->
+        com.music.manychord.data.handoff.HandoffManager.onForeground()
+    }
     com.music.manychord.ui.screens.PartyPlatform.host = IosPartyPlatform
     IosLosslessBackground.startSessions()
     LosslessStore.tidalPlaybackUrl = { manifest ->

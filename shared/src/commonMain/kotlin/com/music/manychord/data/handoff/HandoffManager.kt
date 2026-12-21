@@ -24,9 +24,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -108,6 +112,10 @@ object HandoffManager {
         val positionMs: Long = 0L,
         val durationMs: Long = 0L,
         val isPlaying: Boolean = false,
+        /** True when this device auto-paused because another device took over playback. */
+        val handedOff: Boolean = false,
+        /** Monotonic per-sender sequence number to reject out-of-order HTTP responses. */
+        val seq: Long = 0L,
         /** Sender's wall-clock `currentTimeMillis()` when `positionMs` was sampled. */
         val sampledAtMs: Long = 0L,
         /** Receiver's local `currentTimeMillis()` when this packet arrived (avoids clock skew!). */
@@ -170,11 +178,18 @@ object HandoffManager {
     private var socketJob: Job? = null
     private var heartbeatJob: Job? = null
     private var debouncePublishJob: Job? = null
+    private val publishMutex = Mutex()
+    private val seqLock = kotlinx.atomicfu.locks.SynchronizedObject()
+    private var nextSeq: Long = 0L
 
+    @Volatile private var handedOffVideoId: String = ""
     @Volatile private var lastPublishedVideoId: String = ""
     @Volatile private var lastPublishedPlaying: Boolean = false
     @Volatile private var lastPublishedPosMs: Long = 0L
     @Volatile private var lastPublishedAtMs: Long = 0L
+    @Volatile private var lastSocketFrameAtMs: Long = 0L
+
+    private fun nextSequence(): Long = kotlinx.atomicfu.locks.synchronized(seqLock) { ++nextSeq }
 
     private val _deviceId = MutableStateFlow("")
     val deviceId: StateFlow<String> = _deviceId.asStateFlow()
@@ -292,9 +307,23 @@ object HandoffManager {
         val topic = "mc-${topicHash.take(28)}"
         val macHex = bytesToHex(macBytes)
 
+        val prevTopic = activeTopic
+        val prevMac = activeMacKey
+        val myId = _deviceId.value
+        if (prevTopic.isNotBlank() && prevTopic != topic && prevMac.isNotEmpty() && myId.isNotBlank()) {
+            scope.launch {
+                publishRaw(
+                    topic = prevTopic,
+                    macKey = prevMac,
+                    payload = WirePayload(kind = "bye", senderId = myId, sentAtMs = currentTimeMillis()),
+                )
+            }
+        }
+
         _accountId.value = id
         activeTopic = topic
         activeMacKey = macBytes
+        handedOffVideoId = ""
         _lastError.value = null
         _otherDevices.value = emptyList()
         _primaryRemote.value = null
@@ -340,6 +369,17 @@ object HandoffManager {
         store?.put(KEY_MAC_HEX, "")
     }
 
+    /** Called when an app returns from OS background suspension (especially iOS) to heal half-open sockets. */
+    fun onForeground() {
+        if (!isSignedIn()) return
+        val now = currentTimeMillis()
+        if (socketJob?.isActive != true || (lastSocketFrameAtMs > 0L && now - lastSocketFrameAtMs > 45_000L)) {
+            startConnectionLoop()
+        } else {
+            refreshNow()
+        }
+    }
+
     /** Manually triggers a fresh discovery ping + local state broadcast. */
     fun refreshNow() {
         if (!isSignedIn()) return
@@ -359,6 +399,11 @@ object HandoffManager {
         val playing = snap?.isPlaying == true
         val pos = snap?.positionMs ?: 0L
         val now = currentTimeMillis()
+
+        // Clear takeover suppression once local playback resumes or changes track.
+        if (handedOffVideoId.isNotEmpty() && (playing || (vid.isNotEmpty() && vid != handedOffVideoId))) {
+            handedOffVideoId = ""
+        }
 
         if (!force) {
             val expectedPos = if (lastPublishedPlaying) {
@@ -387,7 +432,21 @@ object HandoffManager {
     fun resumeOnThisDevice(remote: DeviceState): Boolean {
         val song = remote.toSong() ?: return false
         val handler = resumeHandler ?: return false
-        val startAtMs = remote.livePositionMs()
+        val now = currentTimeMillis()
+        val startAtMs = remote.livePositionMs(now)
+
+        // Optimistically mark the remote device as paused & handed-off locally so its playhead stops
+        // advancing and its paused track doesn't re-popup as a floating banner when our song advances.
+        upsertOtherDevice(
+            remote.copy(
+                isPlaying = false,
+                handedOff = true,
+                positionMs = startAtMs,
+                sampledAtMs = maxOf(remote.sampledAtMs, now),
+                receivedAtMs = now,
+            ),
+            bypassOrderCheck = true,
+        )
 
         // Tell the remote device to pause so both devices don't play simultaneously.
         if (remote.isPlaying && isSignedIn()) {
@@ -422,6 +481,7 @@ object HandoffManager {
                     val wsUrl = wsUrlFor(DEFAULT_RELAY_HTTP, topic)
                     wsClient.webSocket(urlString = wsUrl) {
                         attempt = 0
+                        lastSocketFrameAtMs = currentTimeMillis()
                         _connectionState.value = ConnectionState.LIVE
                         _lastError.value = null
 
@@ -431,7 +491,11 @@ object HandoffManager {
                             sendPing()
                         }
 
-                        for (frame in incoming) {
+                        // ntfy.sh sends keepalive frames every ~45-55s AND echoes our 35s HTTP pings;
+                        // a 65s read watchdog deterministically detects half-open sockets (especially on iOS).
+                        while (isActive) {
+                            val frame = withTimeout(65_000L) { incoming.receive() }
+                            lastSocketFrameAtMs = currentTimeMillis()
                             val text = (frame as? Frame.Text)?.readText() ?: continue
                             handleNtfyFrame(text)
                         }
@@ -510,6 +574,8 @@ object HandoffManager {
             }
             "takeover" -> {
                 if (wire.targetId == myId) {
+                    val currentVid = localSnapshotProvider?.invoke()?.song?.videoId.orEmpty()
+                    handedOffVideoId = currentVid
                     pauseLocalHandler?.invoke()
                     scope.launch {
                         delay(150L)
@@ -520,34 +586,68 @@ object HandoffManager {
         }
     }
 
-    private fun upsertOtherDevice(device: DeviceState) {
+    private fun recomputePrimary(devices: List<DeviceState>): DeviceState? =
+        devices.firstOrNull { it.videoId.isNotBlank() && !it.handedOff }
+
+    private fun upsertOtherDevice(device: DeviceState, bypassOrderCheck: Boolean = false) {
         if (device.deviceId == _deviceId.value) return
         val now = currentTimeMillis()
-        val fresh = (_otherDevices.value.filterNot { it.deviceId == device.deviceId } + device)
-            .filter { now - it.receivedAtMs <= STALE_DEVICE_TIMEOUT_MS }
-            .sortedWith(
-                compareByDescending<DeviceState> { it.isPlaying && it.videoId.isNotBlank() }
-                    .thenByDescending { it.videoId.isNotBlank() }
-                    .thenByDescending { it.receivedAtMs },
-            )
-        _otherDevices.value = fresh
-        _primaryRemote.value = fresh.firstOrNull { it.videoId.isNotBlank() }
+        var updatedList: List<DeviceState> = emptyList()
+        _otherDevices.update { current ->
+            val existing = current.firstOrNull { it.deviceId == device.deviceId }
+            if (!bypassOrderCheck && existing != null) {
+                // Drop out-of-order HTTP packets from the same sender boot or older wall-clock sample.
+                val olderSample = existing.sampledAtMs > 0L && device.sampledAtMs > 0L &&
+                    device.sampledAtMs < existing.sampledAtMs - 500L
+                val olderSeqSameWindow = existing.seq > 0L && device.seq > 0L &&
+                    abs(device.sampledAtMs - existing.sampledAtMs) < 5_000L &&
+                    device.seq < existing.seq
+                if (olderSample || olderSeqSameWindow) {
+                    updatedList = current
+                    return@update current
+                }
+            }
+            val fresh = (current.filterNot { it.deviceId == device.deviceId } + device)
+                .filter { now - it.receivedAtMs <= STALE_DEVICE_TIMEOUT_MS }
+                .sortedWith(
+                    compareByDescending<DeviceState> { it.isPlaying && it.videoId.isNotBlank() }
+                        .thenByDescending { it.videoId.isNotBlank() && !it.handedOff }
+                        .thenByDescending { it.videoId.isNotBlank() }
+                        .thenByDescending { it.receivedAtMs },
+                )
+            updatedList = fresh
+            fresh
+        }
+        _primaryRemote.value = recomputePrimary(updatedList)
     }
 
     private fun removeOtherDevice(peerId: String) {
-        val remaining = _otherDevices.value.filterNot { it.deviceId == peerId }
-        _otherDevices.value = remaining
-        _primaryRemote.value = remaining.firstOrNull { it.videoId.isNotBlank() }
+        var updatedList: List<DeviceState> = emptyList()
+        _otherDevices.update { current ->
+            val remaining = current.filterNot { it.deviceId == peerId }
+            updatedList = remaining
+            remaining
+        }
+        _primaryRemote.value = recomputePrimary(updatedList)
     }
 
     private fun pruneStaleDevices() {
         val now = currentTimeMillis()
-        val current = _otherDevices.value
-        if (current.isEmpty()) return
-        val filtered = current.filter { now - it.receivedAtMs <= STALE_DEVICE_TIMEOUT_MS }
-        if (filtered.size != current.size) {
-            _otherDevices.value = filtered
-            _primaryRemote.value = filtered.firstOrNull { it.videoId.isNotBlank() }
+        var changed = false
+        var updatedList: List<DeviceState> = emptyList()
+        _otherDevices.update { current ->
+            if (current.isEmpty()) return@update current
+            val filtered = current.filter { now - it.receivedAtMs <= STALE_DEVICE_TIMEOUT_MS }
+            if (filtered.size != current.size) {
+                changed = true
+                updatedList = filtered
+                filtered
+            } else {
+                current
+            }
+        }
+        if (changed) {
+            _primaryRemote.value = recomputePrimary(updatedList)
         }
     }
 
@@ -563,21 +663,24 @@ object HandoffManager {
         )
     }
 
-    private suspend fun publishCurrentLocalState(): Boolean {
+    private suspend fun publishCurrentLocalState(): Boolean = publishMutex.withLock {
         val myId = _deviceId.value
-        if (myId.isBlank() || !isSignedIn()) return false
+        if (myId.isBlank() || !isSignedIn()) return@withLock false
         val snap = localSnapshotProvider?.invoke()
         val song = snap?.song
         val now = currentTimeMillis()
         val pos = (snap?.positionMs ?: 0L).coerceAtLeast(0L)
         val dur = (snap?.durationMs ?: 0L).coerceAtLeast(0L)
         val playing = snap?.isPlaying == true && song != null
+        val vid = song?.videoId.orEmpty()
+        if (playing) handedOffVideoId = ""
+        val isHandedOff = !playing && vid.isNotEmpty() && vid == handedOffVideoId
 
         val state = DeviceState(
             deviceId = myId,
             deviceName = _deviceName.value,
             deviceType = _deviceType.value,
-            videoId = song?.videoId.orEmpty(),
+            videoId = vid,
             title = song?.title.orEmpty(),
             artist = song?.artist.orEmpty(),
             thumbnailUrl = song?.thumbnailUrl,
@@ -589,15 +692,12 @@ object HandoffManager {
             positionMs = pos,
             durationMs = dur,
             isPlaying = playing,
+            handedOff = isHandedOff,
+            seq = nextSequence(),
             sampledAtMs = now,
         )
 
-        lastPublishedVideoId = state.videoId
-        lastPublishedPlaying = state.isPlaying
-        lastPublishedPosMs = state.positionMs
-        lastPublishedAtMs = now
-
-        return publishSigned(
+        val ok = publishSigned(
             WirePayload(
                 kind = "state",
                 senderId = myId,
@@ -605,6 +705,13 @@ object HandoffManager {
                 sentAtMs = now,
             ),
         )
+        if (ok) {
+            lastPublishedVideoId = state.videoId
+            lastPublishedPlaying = state.isPlaying
+            lastPublishedPosMs = state.positionMs
+            lastPublishedAtMs = now
+        }
+        ok
     }
 
     private suspend fun publishSigned(payload: WirePayload): Boolean {

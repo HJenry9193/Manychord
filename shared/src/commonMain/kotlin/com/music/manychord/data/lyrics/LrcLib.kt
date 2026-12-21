@@ -124,9 +124,25 @@ object LrcLib {
             }
         }.sortedBy { it.timeMs }.toList()
 
-        val kept = all.filterIndexed { index, line ->
+        // Bilingual LRC files place the original sung lyric and its translation on consecutive
+        // lines with the exact same timestamp (`[00:15.20]Original\n[00:15.20]Translation`).
+        // Coalesce duplicate-timestamp non-gap lines (keeping the first / word-synced original line)
+        // so `indexOfLast { it.timeMs <= pos }` above the player scrubber always shows the original lyric.
+        val deduped = ArrayList<LyricLine>(all.size)
+        for (line in all) {
+            val prev = deduped.lastOrNull()
+            if (prev != null && !prev.isGap && !line.isGap && prev.timeMs == line.timeMs) {
+                if (prev.words.isEmpty() && line.words.isNotEmpty()) {
+                    deduped[deduped.lastIndex] = line
+                }
+                continue
+            }
+            deduped += line
+        }
+
+        val kept = deduped.filterIndexed { index, line ->
             if (!line.isGap) return@filterIndexed true
-            val next = all.getOrNull(index + 1) ?: return@filterIndexed true
+            val next = deduped.getOrNull(index + 1) ?: return@filterIndexed true
             next.timeMs - line.timeMs >= MIN_GAP_MS
         }
 

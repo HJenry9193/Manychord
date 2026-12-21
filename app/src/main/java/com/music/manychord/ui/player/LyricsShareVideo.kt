@@ -146,9 +146,13 @@ internal suspend fun exportLyricsVideo(
     val folder = File(context.cacheDir, SHARE_FOLDER).apply { mkdirs() }
     val out = File(folder, VIDEO_FILE_NAME)
     val timeline = shareTimeline(request.lines)
-    // H.264 wants even sides; the card's height is whatever its lines came to.
-    val width = painter.width and 1.inv()
-    val height = painter.height and 1.inv()
+    // H.264 Level 4.0/4.1 hardware encoders reject heights above 1920px; scale proportionally when
+    // a passage with translations/romanizations exceeds 1920px, keeping both sides even.
+    val rawW = painter.width.coerceAtLeast(2)
+    val rawH = painter.height.coerceAtLeast(2)
+    val scale = if (rawH > 1920) 1920f / rawH.toFloat() else 1f
+    val width = ((rawW * scale).toInt().coerceAtLeast(2)) and 1.inv()
+    val height = ((rawH * scale).toInt().coerceAtLeast(2)) and 1.inv()
     val overlay = SyncedOverlay(painter, timeline, width, height)
     val lengthMs = timeline?.durationMs ?: MIN_LENGTH_MS
 
@@ -303,6 +307,9 @@ private class ShareAudio(val factory: DataSource.Factory, val uri: Uri, val time
  * is, and has no audio when nothing matches. See [AudioCache.opusShareSource].
  */
 private suspend fun shareOpusFor(context: Context, song: Song): Pair<DataSource.Factory, Uri>? {
+    song.localUri?.takeIf { it.isNotBlank() }?.let { local ->
+        return DefaultDataSource.Factory(context) to Uri.parse(local)
+    }
     val key = song.videoId
     if (key.isBlank()) return null
     if (key.startsWith("content://") || key.startsWith("file://")) {
@@ -321,7 +328,7 @@ private suspend fun shareOpusFor(context: Context, song: Song): Pair<DataSource.
 private suspend fun youTubeIdOf(song: Song): String? {
     val key = song.videoId
     if (key.isBlank()) return null
-    val local = key.startsWith("content://") || key.startsWith("file://")
+    val local = !song.localUri.isNullOrBlank() || key.startsWith("content://") || key.startsWith("file://")
     if (!local && SourceRegistry.parseTrackKey(key) == null) return key
     youTubeMatches[key]?.let { return it }
     val target = TrackMatcher.targetOf(song).copy(isVideo = false)

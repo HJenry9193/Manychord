@@ -45,19 +45,48 @@ internal fun iosText(ko: String, en: String): String {
     return if (language == "ko") ko else en
 }
 
+internal val IOS_LANGUAGES = listOf(
+    "ko" to "한국어",
+    "en" to "English",
+    "ja" to "日本語",
+    "zh-Hans" to "简体中文",
+    "zh-Hant" to "繁體中文",
+    "de" to "Deutsch",
+    "es" to "Español",
+    "fr" to "Français",
+    "it" to "Italiano",
+    "pt" to "Português",
+    "ru" to "Русский",
+    "id" to "Bahasa Indonesia",
+    "tr" to "Türkçe",
+    "pl" to "Polski",
+    "hi" to "हिन्दी",
+    "bn" to "বাংলা",
+    "he" to "עברית",
+)
+
+internal fun iosLanguageDisplayName(tag: String): String =
+    IOS_LANGUAGES.firstOrNull { it.first.equals(tag, ignoreCase = true) }?.second
+        ?: if (tag.startsWith("ko", ignoreCase = true)) "한국어" else "English"
+
 @Composable
 internal fun IosLanguagePicker(onDismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss,
+    AlertDialog(
+        onDismissRequest = onDismiss,
         title = { Text(iosText("앱 언어", "App language")) },
-        text = { Column {
-            listOf("ko" to "한국어", "en" to "English").forEach { (tag, name) ->
-                TextButton(onClick = {
-                    Prefs.setLanguage(tag)
-                    IosNative.host?.applyLanguage(tag)
-                    onDismiss()
-                }) { Text(name) }
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                IOS_LANGUAGES.forEach { (tag, name) ->
+                    TextButton(onClick = {
+                        Prefs.setLanguage(tag)
+                        IosNative.host?.applyLanguage(tag)
+                        onDismiss()
+                    }) { Text(name) }
+                }
             }
-        } }, confirmButton = {})
+        },
+        confirmButton = {},
+    )
 }
 
 @Composable

@@ -3498,9 +3498,10 @@ internal fun rememberLyricsTranslation(
         null
     }
     val translationScope = rememberCoroutineScope()
-    val toggleTranslation: () -> Unit = toggleTranslation@{
+    fun runTranslation(userInitiated: Boolean) {
         when (translationState) {
             is LyricsTranslationUiState.Ready -> {
+                if (!userInitiated) return
                 showingTranslation = !showingTranslation
                 if (showingTranslation && !allowSimultaneous) showingRomanization = false
                 translationTransition++
@@ -3508,13 +3509,15 @@ internal fun rememberLyricsTranslation(
             }
             LyricsTranslationUiState.Loading -> Unit
             LyricsTranslationUiState.SameLanguage -> {
-                haptics.play(Haptic.Tap)
-                PlayerPlatform.host.showMessage(alreadyInLanguageMessage)
+                if (userInitiated) {
+                    haptics.play(Haptic.Tap)
+                    PlayerPlatform.host.showMessage(alreadyInLanguageMessage)
+                }
             }
             LyricsTranslationUiState.Idle -> {
                 val source = lyrics.orEmpty()
-                if (source.isEmpty()) return@toggleTranslation
-                haptics.play(Haptic.Tap)
+                if (source.isEmpty()) return
+                if (userInitiated) haptics.play(Haptic.Tap)
                 translationState = LyricsTranslationUiState.Loading
                 if (!allowSimultaneous) {
                     romanizationJob?.cancel()
@@ -3539,24 +3542,27 @@ internal fun rememberLyricsTranslation(
                             showingTranslation = true
                             if (!allowSimultaneous) showingRomanization = false
                             translationTransition++
-                            haptics.play(Haptic.ToggleOn)
+                            if (userInitiated) haptics.play(Haptic.ToggleOn)
                         }
                         is LyricsTranslationResult.SameLanguage -> {
                             translationState = LyricsTranslationUiState.SameLanguage
-                            PlayerPlatform.host.showMessage(alreadyInLanguageMessage)
+                            if (userInitiated) PlayerPlatform.host.showMessage(alreadyInLanguageMessage)
                         }
                         LyricsTranslationResult.Unavailable -> {
                             translationState = LyricsTranslationUiState.Idle
-                            PlayerPlatform.host.showMessage(translationUnavailableMessage)
+                            if (userInitiated) PlayerPlatform.host.showMessage(translationUnavailableMessage)
                         }
                     }
                 }
             }
         }
     }
-    val toggleRomanization: () -> Unit = toggleRomanization@{
+    val toggleTranslation: () -> Unit = { runTranslation(userInitiated = true) }
+
+    fun runRomanization(userInitiated: Boolean) {
         when (romanizationState) {
             is LyricsTranslationUiState.Ready -> {
+                if (!userInitiated) return
                 showingRomanization = !showingRomanization
                 if (showingRomanization && !allowSimultaneous) showingTranslation = false
                 translationTransition++
@@ -3564,13 +3570,15 @@ internal fun rememberLyricsTranslation(
             }
             LyricsTranslationUiState.Loading -> Unit
             LyricsTranslationUiState.SameLanguage -> {
-                haptics.play(Haptic.Tap)
-                PlayerPlatform.host.showMessage(alreadyRomanizedMessage)
+                if (userInitiated) {
+                    haptics.play(Haptic.Tap)
+                    PlayerPlatform.host.showMessage(alreadyRomanizedMessage)
+                }
             }
             LyricsTranslationUiState.Idle -> {
                 val source = lyrics.orEmpty()
-                if (source.isEmpty()) return@toggleRomanization
-                haptics.play(Haptic.Tap)
+                if (source.isEmpty()) return
+                if (userInitiated) haptics.play(Haptic.Tap)
                 romanizationState = LyricsTranslationUiState.Loading
                 if (!allowSimultaneous) {
                     translationJob?.cancel()
@@ -3592,32 +3600,34 @@ internal fun rememberLyricsTranslation(
                             showingRomanization = true
                             if (!allowSimultaneous) showingTranslation = false
                             translationTransition++
-                            haptics.play(Haptic.ToggleOn)
+                            if (userInitiated) haptics.play(Haptic.ToggleOn)
                         }
                         LyricsRomanizationResult.AlreadyRomanized -> {
                             romanizationState = LyricsTranslationUiState.SameLanguage
-                            PlayerPlatform.host.showMessage(alreadyRomanizedMessage)
+                            if (userInitiated) PlayerPlatform.host.showMessage(alreadyRomanizedMessage)
                         }
                         LyricsRomanizationResult.Unavailable -> {
                             romanizationState = LyricsTranslationUiState.Idle
-                            PlayerPlatform.host.showMessage(romanizationUnavailableMessage)
+                            if (userInitiated) PlayerPlatform.host.showMessage(romanizationUnavailableMessage)
                         }
                     }
                 }
             }
         }
     }
-    // Auto-trigger translation and/or pronunciation when enabled in Settings.
+    val toggleRomanization: () -> Unit = { runRomanization(userInitiated = true) }
+
+    // Auto-trigger translation and/or pronunciation silently when enabled in Settings.
     LaunchedEffect(trackId, translationLanguage, lyrics, autoTranslate, autoRomanize, allowSimultaneous) {
         val source = lyrics.orEmpty()
         if (source.isEmpty()) return@LaunchedEffect
         if (autoTranslate && translationState is LyricsTranslationUiState.Idle) {
-            toggleTranslation()
+            runTranslation(userInitiated = false)
         }
         if (autoRomanize && romanizationState is LyricsTranslationUiState.Idle &&
             (allowSimultaneous || !autoTranslate)
         ) {
-            toggleRomanization()
+            runRomanization(userInitiated = false)
         }
     }
 

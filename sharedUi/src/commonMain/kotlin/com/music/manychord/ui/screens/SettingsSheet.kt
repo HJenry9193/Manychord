@@ -1784,7 +1784,7 @@ fun SettingsScreen(
             }
         }
 
-        if (host.appUpdateRow != null && (searching || category == null)) SearchableSettingsGroup(search) {
+        if (host.hasAppUpdate() && (searching || category == null)) SearchableSettingsGroup(search) {
             host.appUpdateRow?.let { appUpdateRow ->
                 row("Update", "update", "version", "release", "github") { appUpdateRow() }
             }

@@ -540,7 +540,11 @@ object InnertubeParser {
         val playlistScope = scope.o("musicPlaylistShelfContinuation")
             ?: collectRenderers(scope, "musicPlaylistShelfRenderer").firstOrNull()
         val suggestionShelves = collectRenderers(scope, "musicShelfRenderer")
-            .filter { it.o("title").runs() == "Suggestions" }
+            .filter {
+                val heading = it.o("title").runs().trim()
+                heading.equals("Suggestions", ignoreCase = true) ||
+                    heading == "추천" || heading == "추천 곡"
+            }
         if (playlistScope == null && suggestionShelves.isEmpty()) return null
 
         val pageCredit = pageCredit(root)
@@ -708,7 +712,7 @@ object InnertubeParser {
             // The row type word is the clean signal when present ("All" tab);
             // otherwise a music-video upload gives itself away with widescreen
             // art where a catalogue track has square album cover art.
-            isVideo = rowType == "video" || thumbnails.isNotSquare(),
+            isVideo = rowType in VIDEO_TYPE_WORDS || thumbnails.isNotSquare(),
             isExplicit = renderer.hasExplicitBadge(),
             videoType = renderer.findString("musicVideoType")?.removePrefix("MUSIC_VIDEO_TYPE_"),
         )
@@ -752,7 +756,7 @@ object InnertubeParser {
             artists = completeArtistCredits(artist.orEmpty(), credits.artists),
             albumId = credits.albumId,
             albumName = credits.albumName,
-            isVideo = rowType == "video" || thumbnails.isNotSquare(),
+            isVideo = rowType in VIDEO_TYPE_WORDS || thumbnails.isNotSquare(),
             isExplicit = renderer["subtitleBadges"].hasExplicitBadge(),
             videoType = renderer.findString("musicVideoType")?.removePrefix("MUSIC_VIDEO_TYPE_"),
         )
@@ -1181,7 +1185,9 @@ object InnertubeParser {
                 albumName = credits.albumName,
                 // A catalogue track is credited "Artist • Album • Year"; the
                 // matching music video is "Artist • 417M views • 2.4M likes".
-                isVideo = byline.any { it.contains("views", ignoreCase = true) },
+                isVideo = byline.any {
+                    it.contains("views", ignoreCase = true) || it.contains("조회수")
+                },
                 isExplicit = renderer.hasExplicitBadge(),
             )
         }
@@ -1486,12 +1492,13 @@ object InnertubeParser {
      * counting one of the words YouTube counts with.
      */
     private val TALLY = Regex(
-        """[\d.,]+\s*[KMB]?\s+(plays|views|likes|songs|tracks|subscribers|""" +
-            """hours?|minutes?|seconds?)\b.*""",
+        """(?:[\d.,]+\s*[KMB천만억]?\s*(?:plays|views|likes|songs|tracks|subscribers|hours?|minutes?|seconds?|회\s*재생|곡|명)\b.*)|""" +
+            """(?:(?:조회수|좋아요|구독자)\s*[\d.,]+\s*[KMB천만억]?[회개명]?.*)|""" +
+            """(?:곡\s*[\d.,]+개.*)""",
         RegexOption.IGNORE_CASE,
     )
     /** Header words that mark a page as a release, whose rows share its credit. */
-    private val RELEASE_WORDS = setOf("album", "single", "ep")
+    private val RELEASE_WORDS = setOf("album", "single", "ep", "앨범", "싱글")
     private val HEADER_RENDERERS = listOf(
         "musicResponsiveHeaderRenderer",
         "musicDetailHeaderRenderer",
@@ -1501,13 +1508,16 @@ object InnertubeParser {
     private val TYPE_WORDS = setOf(
         "song", "video", "album", "single", "ep", "artist",
         "playlist", "podcast", "episode",
+        "노래", "곡", "동영상", "뮤직비디오", "앨범", "싱글", "아티스트",
+        "재생목록", "팟캐스트", "에피소드",
     )
+    private val VIDEO_TYPE_WORDS = setOf("video", "동영상", "뮤직비디오")
     /**
      * Flags a browse card as video content: "50 videos" in a subtitle
      * (instead of "50 songs"), or the word right in a title like
      * "Daily Top Music Videos".
      */
-    private val VIDEO_WORD = Regex("""\bvideos?\b""", RegexOption.IGNORE_CASE)
+    private val VIDEO_WORD = Regex("""(?:\bvideos?\b|동영상|뮤직비디오)""", RegexOption.IGNORE_CASE)
 }
 
 // ---- Tiny JSON navigation helpers (null-safe, never throw) ------------------

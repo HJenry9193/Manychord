@@ -85,17 +85,29 @@ private fun LosslessVerificationAttempt(provider: LosslessProvider, onDone: () -
     var finishing by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<Int?>(null) }
 
+    var failureDetail by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(provider) {
         // Bypass only the app-local WireGuard tunnel (matching NetHttp's WireGuard-only bypass),
         // keeping the browser challenge and ZarzSession API calls on the exact same egress IP
         // when the user configured a real HTTP/HTTPS/SOCKS5 proxy.
-        if (com.music.manychord.data.Http.configuredRoute.kind == com.music.manychord.data.AppProxyKind.WIREGUARD_LOCAL) {
+        val route = com.music.manychord.data.Http.configuredRoute
+        if (route.kind == com.music.manychord.data.AppProxyKind.WIREGUARD_LOCAL && !AppWireGuard.isBlocked) {
             AppProxyWebView.clearProxyOverride(context)
+            runCatching { com.music.manychord.data.Http.directClient.connectionPool.evictAll() }
+        } else if (route.kind != com.music.manychord.data.AppProxyKind.DIRECT || AppWireGuard.isBlocked) {
+            if (!AppProxyWebView.prepare(context)) {
+                failure = R.string.lossless_verify_proxy_unavailable
+                return@LaunchedEffect
+            }
+        } else {
+            runCatching { com.music.manychord.data.Http.client.connectionPool.evictAll() }
         }
         runCatching { provider.session.verificationUrl() }
             .onSuccess { if (it.isEmpty()) onDone() else url = it }
             .onFailure {
                 if (it is CancellationException) throw it
+                failureDetail = it.message
                 failure = R.string.lossless_verify_unreachable
             }
     }
@@ -113,6 +125,7 @@ private fun LosslessVerificationAttempt(provider: LosslessProvider, onDone: () -
                     }
                     .onFailure {
                         if (it is CancellationException) throw it
+                        failureDetail = it.message
                         failure = R.string.lossless_verify_failed
                         finishing = false
                     }
@@ -139,7 +152,9 @@ private fun LosslessVerificationAttempt(provider: LosslessProvider, onDone: () -
             val error = failure
             if (error != null) {
                 Box(Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
-                    Text(stringResource(error))
+                    val baseMsg = stringResource(error)
+                    val detail = failureDetail?.takeIf { it.isNotBlank() }
+                    Text(if (detail != null) "$baseMsg\n\n$detail" else baseMsg)
                 }
             } else if (current == null || finishing) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -171,8 +186,16 @@ private fun LosslessVerificationAttempt(provider: LosslessProvider, onDone: () -
                                     view: WebView?, handler: HttpAuthHandler?, host: String?, realm: String?,
                                 ) {
                                     val local = AppWireGuard.credentialForWebView(host, realm)
-                                    if (local != null) handler?.proceed(local.first, local.second)
-                                    else handler?.cancel()
+                                    if (local != null) {
+                                        handler?.proceed(local.first, local.second)
+                                        return
+                                    }
+                                    val route = com.music.manychord.data.Http.configuredRoute
+                                    if (route.hasCredentials && host.orEmpty().equals(route.host, ignoreCase = true)) {
+                                        handler?.proceed(route.username, route.password)
+                                    } else {
+                                        handler?.cancel()
+                                    }
                                 }
 
                                 override fun onReceivedError(

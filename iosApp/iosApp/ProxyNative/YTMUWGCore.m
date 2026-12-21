@@ -150,10 +150,12 @@ static CreateHTTPConnectFn pCreateHTTPConnect;
 typedef void (*SetUserPassFn)(void *config, const char *user, const char *pass);
 typedef void (*SetFailoverFn)(void *config, bool allowed);
 typedef bool (*GetFailoverFn)(void *config);
+typedef void (*AddExcludedDomainFn)(void *config, const char *domain);
 static CreateSocksFn pCreateSocks;
 static SetUserPassFn pSetUserPass;
 static SetFailoverFn pSetFailover;
 static GetFailoverFn pGetFailover;
+static AddExcludedDomainFn pAddExcludedDomain;
 static SEL sSetProxyConfigurations, sProxyConfigurations;
 
 BOOL YTMUWGIsSupportedOS(void) {
@@ -173,6 +175,7 @@ BOOL YTMUWGIsSupportedOS(void) {
             pSetUserPass = (SetUserPassFn)dlsym(RTLD_DEFAULT, "nw_proxy_config_set_username_and_password");
             pSetFailover = (SetFailoverFn)dlsym(RTLD_DEFAULT, "nw_proxy_config_set_failover_allowed");
             pGetFailover = (GetFailoverFn)dlsym(RTLD_DEFAULT, "nw_proxy_config_get_failover_allowed");
+            pAddExcludedDomain = (AddExcludedDomainFn)dlsym(RTLD_DEFAULT, "nw_proxy_config_add_excluded_domain");
             sSetProxyConfigurations = NSSelectorFromString(@"setProxyConfigurations:");
             sProxyConfigurations = NSSelectorFromString(@"proxyConfigurations");
             supported = pCreateSocks && pCreateHTTPConnect && pSetUserPass && pSetFailover && pGetFailover &&
@@ -191,6 +194,10 @@ BOOL YTMUWGIsSupportedOS(void) {
 @end
 @implementation YTMUWGBlockedURLProtocol
 + (BOOL)canInitWithRequest:(NSURLRequest *)request {
+    NSString *host = request.URL.host.lowercaseString;
+    if ([host isEqualToString:@"127.0.0.1"] || [host isEqualToString:@"localhost"] || [host isEqualToString:@"::1"]) {
+        return NO;
+    }
     NSString *scheme = request.URL.scheme.lowercaseString;
     return [@[@"http", @"https", @"ws", @"wss"] containsObject:scheme ?: @""];
 }
@@ -217,7 +224,14 @@ static id CreateProxyConfig(void) {
         snprintf(port, sizeof(port), "%d", gPort);
         nw_endpoint_t endpoint = nw_endpoint_create_host("127.0.0.1", port);
         id proxy = endpoint ? (__bridge_transfer id)pCreateSocks((__bridge void *)endpoint) : nil;
-        if (proxy) pSetUserPass((__bridge void *)proxy, gUser, gPass);
+        if (proxy) {
+            pSetUserPass((__bridge void *)proxy, gUser, gPass);
+            if (pAddExcludedDomain) {
+                pAddExcludedDomain((__bridge void *)proxy, "127.0.0.1");
+                pAddExcludedDomain((__bridge void *)proxy, "localhost");
+                pAddExcludedDomain((__bridge void *)proxy, "::1");
+            }
+        }
         return proxy;
     }
     nw_endpoint_t endpoint = nw_endpoint_create_host(gProxyHost, gProxyPort);
@@ -229,6 +243,11 @@ static id CreateProxyConfig(void) {
         // HTTPS: TLS to the proxy itself, validated against the system trust store.
         nw_protocol_options_t tls = [gKind isEqualToString:YTMUWGKindHTTPS] ? nw_tls_create_options() : nil;
         proxy = (__bridge_transfer id)pCreateHTTPConnect((__bridge void *)endpoint, (__bridge void *)tls);
+    }
+    if (proxy && pAddExcludedDomain) {
+        pAddExcludedDomain((__bridge void *)proxy, "127.0.0.1");
+        pAddExcludedDomain((__bridge void *)proxy, "localhost");
+        pAddExcludedDomain((__bridge void *)proxy, "::1");
     }
     if (proxy && gProxyUser) pSetUserPass((__bridge void *)proxy, gProxyUser, gProxyPass);
     return proxy;

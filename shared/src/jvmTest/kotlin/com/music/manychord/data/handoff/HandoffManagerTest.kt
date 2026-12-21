@@ -112,10 +112,51 @@ class HandoffManagerTest {
         assertEquals("Midnight City", remote.title)
         assertTrue(remote.livePositionMs(remote.receivedAtMs + 3_500L) in 67_400L..67_600L)
 
-        // 3. Resume on this device ("이어듣기") invokes platform player at live position
+        // 3. Resume on this device ("이어듣기") invokes platform player at live position and hides handed-off banner
         assertTrue(HandoffManager.resumeOnThisDevice(remote))
         assertEquals("dQw4w9WgXcQ", resumedSong?.videoId)
         assertTrue(resumedAtMs >= 64_000L)
+        assertNull(HandoffManager.primaryRemote.value)
+        assertEquals(false, HandoffManager.otherDevices.value.first().isPlaying)
+
+        // 3b. Out-of-order state packets (seq=1 after seq=2) must be dropped
+        val tNow = currentTimeMillis()
+        sendSimulatedNtfyMessage(
+            HandoffManager.WirePayload(
+                kind = "state",
+                senderId = "iphone-1",
+                state = HandoffManager.DeviceState(
+                    deviceId = "iphone-1",
+                    deviceName = "내 아이폰",
+                    deviceType = "phone",
+                    videoId = "newTrack",
+                    title = "Paused Track",
+                    artist = "Artist",
+                    isPlaying = false,
+                    seq = 2L,
+                    sampledAtMs = tNow,
+                ),
+            ),
+        )
+        sendSimulatedNtfyMessage(
+            HandoffManager.WirePayload(
+                kind = "state",
+                senderId = "iphone-1",
+                state = HandoffManager.DeviceState(
+                    deviceId = "iphone-1",
+                    deviceName = "내 아이폰",
+                    deviceType = "phone",
+                    videoId = "newTrack",
+                    title = "Stale Playing Packet",
+                    artist = "Artist",
+                    isPlaying = true,
+                    seq = 1L,
+                    sampledAtMs = tNow,
+                ),
+            ),
+        )
+        assertEquals(false, HandoffManager.otherDevices.value.first().isPlaying)
+        assertEquals("Paused Track", HandoffManager.otherDevices.value.first().title)
 
         // 4. Receiving takeover targeted at this device pauses local playback
         sendSimulatedNtfyMessage(

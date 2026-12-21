@@ -239,25 +239,37 @@ object InnerTubeXResolver {
          */
         premium: Boolean = false,
     ): Extracted? {
-        innerTube.cookie = Innertube.cookie
-        innerTube.visitorData = Innertube.ensureVisitorData()
-        innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
-        // Premium's rung is ~256kbps; a ceiling under that couldn't keep it. iOS asks for M4A, so never.
+        warmup?.join()
         val premiumOpus = premium && !requireM4a && maxKbps >= PREMIUM_OPUS_KBPS
-        val stream = extractor.extract(
-            videoId = videoId,
-            hints = ContentHints(isUploaded = true.takeIf { uploaded })
-                .withPremium(premiumOpus)
-                .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
-            excludedClients = excludedFor(videoId) + skipClients,
-            audioQuality = when {
-                requireM4a -> AudioQuality.MP4
-                maxKbps <= LOW_KBPS -> AudioQuality.LOW
-                premiumOpus -> AudioQuality.HIGH
-                else -> AudioQuality.AUTO
-            },
-            clientPlaybackNonce = generateClientPlaybackNonce(),
-        ) ?: return null
+        suspend fun runExtract() = run {
+            innerTube.cookie = Innertube.cookie
+            innerTube.visitorData = Innertube.ensureVisitorData()
+            innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
+            extractor.extract(
+                videoId = videoId,
+                hints = ContentHints(isUploaded = true.takeIf { uploaded })
+                    .withPremium(premiumOpus)
+                    .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
+                excludedClients = excludedFor(videoId) + skipClients,
+                audioQuality = when {
+                    requireM4a -> AudioQuality.MP4
+                    maxKbps <= LOW_KBPS -> AudioQuality.LOW
+                    premiumOpus -> AudioQuality.HIGH
+                    else -> AudioQuality.AUTO
+                },
+                clientPlaybackNonce = generateClientPlaybackNonce(),
+            )
+        }
+        val stream = try {
+            runExtract()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            TrackLog.w(TAG, "audio: ${e.message}; warming InnerTubeX again and retrying", about = videoId)
+            warm(0)
+            warmup?.join()
+            runExtract()
+        } ?: return null
         check(stream.sabrBootstrap == null) { "SABR is not supported by this playback engine" }
         val mime = stream.mimeType.orEmpty()
         val extracted = Extracted(

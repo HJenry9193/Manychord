@@ -90,7 +90,9 @@ class DesktopAddonTest {
     @Test
     fun anythingButFalseNamesADrmScheme() {
         assertFalse(DesktopAddonStream().isEncrypted)
+        assertFalse(DesktopAddonStream(encrypted = jsonOf("null")).isEncrypted)
         assertFalse(DesktopAddonStream(encrypted = jsonOf("false")).isEncrypted)
+        assertFalse(DesktopAddonStream(encrypted = jsonOf("0")).isEncrypted)
         assertTrue(DesktopAddonStream(encrypted = jsonOf("true")).isEncrypted)
         assertTrue(DesktopAddonStream(encrypted = jsonOf("\"widevine\"")).isEncrypted)
     }

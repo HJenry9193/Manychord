@@ -85,8 +85,16 @@ object DesktopLyricsClient {
         // player's manual search asks the same track's providers under a typed
         // query, and a cache keyed only on the id would hand back the earlier
         // automatic answer and look as though the search had done nothing.
-        val cacheKey = "${song.videoId}|$durationMs|${song.title}|${song.artist}|${only.orEmpty()}"
-        cache[cacheKey]?.takeIf { System.currentTimeMillis() - it.createdAt < CACHE_TTL_MS }?.let { return it.result }
+        val prioritizeSyllables = persistence.boolean(KEY_PRIORITIZE_SYLLABLES, false)
+        val cacheKey = buildString {
+            append(song.videoId).append('|').append(durationMs).append('|')
+            append(song.title).append('|').append(song.artist).append('|')
+            append(only.orEmpty()).append('|').append(prioritizeSyllables).append('|')
+            asked.forEach { append(it.name).append(',') }
+        }
+        if (onSourceStarted == null && onSourceResult == null) {
+            cache[cacheKey]?.takeIf { System.currentTimeMillis() - it.createdAt < CACHE_TTL_MS }?.let { return it.result }
+        }
 
         // A downloaded or local file carries its own words; asking servers for a string already
         // on disk is a round trip, and it is why a download showed nothing offline.
@@ -102,7 +110,7 @@ object DesktopLyricsClient {
                 album = song.albumName,
                 sources = asked.toSet(),
                 order = asked,
-                prioritizeSyllableSync = persistence.boolean(KEY_PRIORITIZE_SYLLABLES, false),
+                prioritizeSyllableSync = prioritizeSyllables,
                 onSourceStarted = onSourceStarted,
                 onSourceResult = { source, result -> onSourceResult?.invoke(source, result != null) },
             )
@@ -112,7 +120,9 @@ object DesktopLyricsClient {
                 Result.success(DesktopLyrics(found.source.label, found.lines))
             }
         }
-        cache[cacheKey] = Cached(System.currentTimeMillis(), result)
+        if (result.isSuccess) {
+            cache[cacheKey] = Cached(System.currentTimeMillis(), result)
+        }
         return result
     }
 

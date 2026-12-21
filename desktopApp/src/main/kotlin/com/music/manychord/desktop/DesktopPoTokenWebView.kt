@@ -289,7 +289,7 @@ class DesktopPoTokenWebView private constructor(
     }
 
     override val isExpired: Boolean
-        get() = Instant.now().isAfter(expirationInstant)
+        get() = closed || Instant.now().isAfter(expirationInstant)
 
     private fun popPoTokenContinuation(identifier: String): Continuation<String>? =
         poTokenContinuations.remove(identifier)
@@ -334,6 +334,9 @@ class DesktopPoTokenWebView private constructor(
 
     private fun onInitializationErrorCloseAndCancel(error: Throwable) {
         close()
+        popAllPoTokenContinuations().values.forEach { cont ->
+            runCatching { cont.resumeWithException(error) }
+        }
         if (initResumed.compareAndSet(false, true)) {
             runCatching { continuation.resumeWithException(error) }
         }

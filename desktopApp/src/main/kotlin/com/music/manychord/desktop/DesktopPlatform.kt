@@ -12,5 +12,6 @@ internal object DesktopPlatform {
     val isMac: Boolean = name.contains("mac", ignoreCase = true)
 
     /** Whether the application draws the window's own frame instead of the system drawing it. */
-    val drawsOwnWindowFrame: Boolean = isWindows || isMac
+    val drawsOwnWindowFrame: Boolean
+        get() = (isWindows && DesktopWindowsFrame.isAvailable) || isMac
 }

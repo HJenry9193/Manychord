@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
 import com.music.manychord.data.TelemetryProvenance
+import com.music.manychord.data.model.durationMillis
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.music.manychord.playback.smart.TransitionFilters
@@ -1897,21 +1898,34 @@ class PlaybackService : MediaLibraryService() {
             },
         )
         com.music.manychord.data.handoff.HandoffManager.bindPlayback(
-            snapshotProvider = { cachedHandoffSnap },
+            snapshotProvider = {
+                val activePlayer = mediaSession?.player ?: player
+                if (activePlayer != null && activePlayer !== player) {
+                    val item = activePlayer.currentMediaItem
+                    com.music.manychord.data.handoff.HandoffManager.LocalPlayback(
+                        song = item?.toSong(),
+                        positionMs = activePlayer.currentPosition.coerceAtLeast(0L),
+                        durationMs = activePlayer.duration.takeIf { it > 0L } ?: 0L,
+                        isPlaying = activePlayer.isPlaying,
+                    )
+                } else {
+                    cachedHandoffSnap
+                }
+            },
             onResumeHere = { song, startAtMs ->
                 scope.launch(Dispatchers.Default) {
                     val mediaItem = song.toMediaItem()
                     withContext(Dispatchers.Main) {
-                        player?.let { exo ->
-                            exo.setMediaItems(listOf(mediaItem), 0, startAtMs.coerceAtLeast(0L))
-                            exo.prepare()
-                            exo.play()
+                        (mediaSession?.player ?: player)?.let { targetPlayer ->
+                            targetPlayer.setMediaItems(listOf(mediaItem), 0, startAtMs.coerceAtLeast(0L))
+                            targetPlayer.prepare()
+                            targetPlayer.play()
                         }
                     }
                 }
             },
             onPauseLocal = {
-                scope.launch(Dispatchers.Main) { player?.pause() }
+                scope.launch(Dispatchers.Main) { (mediaSession?.player ?: player)?.pause() }
             },
         )
         scope.launch(Dispatchers.Main) {
@@ -7131,7 +7145,7 @@ class PlaybackService : MediaLibraryService() {
                 AppSettings.lyricsSourceOrder,
                 AppSettings.prioritizeSyllableSync,
             ) { synced, sources, order, prio ->
-                synced to sources
+                listOf(synced, sources, order, prio)
             }.distinctUntilChanged().collect {
                 loadLyricsForCurrentTrack()
             }
@@ -7807,6 +7821,7 @@ class PlaybackService : MediaLibraryService() {
         NerdStats.forgetLastSession()
         localBitrateCache.clear()
         measuredBitrateCache.clear()
+        com.music.manychord.installAndroidHandoffFallback(applicationContext)
         super.onDestroy()
     }
 
@@ -7823,7 +7838,7 @@ class PlaybackService : MediaLibraryService() {
             return
         }
 
-        val trackDurationMs = (player?.duration ?: 0L).takeIf { it > 0 } ?: 0L
+        val trackDurationMs = (player?.duration ?: 0L).takeIf { it > 0L } ?: currentSong.durationMillis()
 
         serviceLyricsJob?.cancel()
         serviceLyricsJob = scope.launch(Dispatchers.IO) {

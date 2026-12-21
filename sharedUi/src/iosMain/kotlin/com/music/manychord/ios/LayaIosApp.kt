@@ -1754,6 +1754,7 @@ fun LayaIosApp(engine: AudioEngine, onStatusBarLight: (Boolean) -> Unit = {}) {
                     )
                     com.music.manychord.ui.components.HandoffLiveBanner(
                         localVideoId = song?.videoId,
+                        localIsPlaying = player.isPlaying,
                         isKo = com.music.manychord.data.settings.IosCustomization.language.collectAsState().value
                             .ifBlank { com.music.manychord.platform.systemLanguageTag() }
                             .startsWith("ko", ignoreCase = true),
