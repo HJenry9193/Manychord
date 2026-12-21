@@ -32,8 +32,8 @@ jobs:
 
       - run: chmod +x gradlew
 
-      - name: Tests
-        run: ./gradlew :shared:jvmTest :desktopUi:jvmTest :desktopApp:test
+      - name: Tests & iOS KLIB cross-compile check
+        run: ./gradlew :shared:jvmTest :desktopUi:jvmTest :desktopApp:test :shared:compileKotlinIosArm64 :sharedUi:compileKotlinIosArm64
 
       - name: Build the distributable
         run: ./gradlew :desktopApp:createDistributable
@@ -126,8 +126,8 @@ jobs:
 
       - run: chmod +x gradlew
 
-      - name: Tests
-        run: ./gradlew :shared:jvmTest :desktopUi:jvmTest :desktopApp:test
+      - name: Tests & iOS KLIB cross-compile check
+        run: ./gradlew :shared:jvmTest :desktopUi:jvmTest :desktopApp:test :shared:compileKotlinIosArm64 :sharedUi:compileKotlinIosArm64
 
       - name: Build the distributable
         run: ./gradlew :desktopApp:createDistributable

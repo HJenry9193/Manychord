@@ -27,6 +27,10 @@ kotlin {
     // common.
     applyDefaultHierarchyTemplate()
 
+    compilerOptions {
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+    }
+
     sourceSets {
         all {
             languageSettings {
