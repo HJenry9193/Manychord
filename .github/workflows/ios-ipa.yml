@@ -14,7 +14,7 @@ concurrency:
 jobs:
   build-ipa:
     name: iOS · unsigned IPA
-    runs-on: macos-15
+    runs-on: macos-26-intel
     timeout-minutes: 45
     env:
       ANDROID_HOME: /nonexistent

@@ -106,7 +106,7 @@ jobs:
     name: Desktop · macOS
     # Use macos-26-intel to avoid GitHub's macOS arm64 runner capacity outage, and wait for Linux check first.
     needs: [desktop-linux]
-    runs-on: macos-15
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
 

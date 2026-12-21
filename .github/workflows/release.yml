@@ -20,7 +20,7 @@ jobs:
     name: iOS · unsigned IPA (Priority)
     # Runs on macos-26-intel (macOS 26.6 + Xcode 26.6 on x64 hardware), bypassing GitHub's overloaded
     # macOS arm64 runner pool while keeping Xcode 26 Icon Composer (.icon) Liquid Glass icons & iOS arm64 SDK intact!
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 90
     env:
       # Runner has an Android SDK; point at nothing so settings.gradle.kts only configures KMP modules.
@@ -506,7 +506,7 @@ jobs:
   macos-x64:
     name: macOS · dmg, pkg, zip (x64)
     needs: [ios]
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
 

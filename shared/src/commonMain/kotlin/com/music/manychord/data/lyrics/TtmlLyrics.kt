@@ -332,7 +332,7 @@ object TtmlLyrics {
                 append(n.getWholeText())
             } else if (n is Element) {
                 val role = n.qualified("ttm:role")
-                if (role == "x-translation" || role == "x-roman" || role == BACKGROUND_ROLE || role in SKIPPED_ROLES) {
+                if (role == "x-translation" || role == "x-roman" || role in SKIPPED_ROLES || (n !== this@sungTextContent && role == BACKGROUND_ROLE)) {
                     return
                 }
                 for (child in n.childNodes()) walk(child)
