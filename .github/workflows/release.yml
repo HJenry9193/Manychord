@@ -23,10 +23,12 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 90
     env:
-      # Runner has an Android SDK; point at nothing so settings.gradle.kts only configures KMP modules.
+      # Runner has an Android SDK; point at nothing and set LAYA_IOS_ONLY=1 so Gradle only configures :shared & :sharedUi
+      # (skipping :desktopUi / :desktopApp and 400+ MB of Bytedeco FFmpeg jars).
       ANDROID_HOME: /nonexistent
       ANDROID_SDK_ROOT: /nonexistent
-      GRADLE_OPTS: -Xmx4g -XX:MaxMetaspaceSize=768m -Dorg.gradle.caching=true -Dorg.gradle.parallel=true
+      LAYA_IOS_ONLY: "1"
+      GRADLE_OPTS: -Xmx2g -Dorg.gradle.caching=true -Dorg.gradle.parallel=true
       SIGNATURE_API_URL: ${{ secrets.SIGNATURE_API_URL }}
       LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
       LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
@@ -57,27 +59,8 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: desktopApp/native/wireguard/go.mod
-          cache-dependency-path: desktopApp/native/wireguard/go.sum
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-read-only: false
-
-      - name: Cache Gradle & Kotlin/Native caches
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.konan
-            ~/.gradle/caches/build-cache-1
-          key: konan-gradle-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build.gradle.kts', 'shared/build.gradle.kts', 'sharedUi/build.gradle.kts') }}
-          restore-keys: |
-            konan-gradle-v3-${{ runner.os }}-${{ runner.arch }}-
-            konan-static-v2-${{ runner.os }}-${{ runner.arch }}-
-
       - name: Cache Google Cast SDK & WireGuard static archive
+        id: ios-deps
         uses: actions/cache@v4
         with:
           path: |
@@ -85,22 +68,58 @@ jobs:
             WireGuard/build
           key: ios-native-deps-${{ runner.os }}-${{ hashFiles('iosApp/scripts/fetch-cast-sdk.sh', 'WireGuard/**') }}
 
+      - name: Set up Go for WireGuard archive
+        if: steps.ios-deps.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: WireGuard/go.mod
+          cache-dependency-path: WireGuard/go.sum
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Cache Kotlin/Native toolchain, static caches & IC cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.konan
+            sharedUi/build/kotlin-native-ic-cache
+          # Exclude root build.gradle.kts from key so routine version bumps never bust the Kotlin/Native cache!
+          key: konan-gradle-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'shared/build.gradle.kts', 'sharedUi/build.gradle.kts') }}
+          restore-keys: |
+            konan-gradle-v4-${{ runner.os }}-${{ runner.arch }}-
+            konan-gradle-v3-${{ runner.os }}-${{ runner.arch }}-
+            konan-static-v2-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Cache Xcode compilation cache (CAS)
+        uses: actions/cache@v4
+        with:
+          path: .xcode-cas
+          key: xcode-cas-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('iosApp/project.yml', 'iosApp/iosApp/**', 'iosApp/Shared/**', 'iosApp/LayaWidgets/**', 'native/analyzer/**') }}
+          restore-keys: |
+            xcode-cas-v1-${{ runner.os }}-${{ runner.arch }}-
+
       - run: chmod +x gradlew
 
       - name: Build app-local WireGuard archive
         run: |
           if [ ! -f WireGuard/build/libytmuwg.a ]; then
-            command -v go >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install go
             SDK_NAME=iphoneos bash WireGuard/build-ios.sh
           else
             echo "Using cached WireGuard/build/libytmuwg.a"
           fi
           ls -lh WireGuard/build/libytmuwg.a
 
-      - name: Generate Xcode project
+      - name: Generate Xcode project (prebuilt XcodeGen)
         run: |
-          xcodebuild -version
-          command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          if ! command -v xcodegen >/dev/null; then
+            curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip
+            unzip -qo "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+            XCODEGEN_BIN="$(find "$RUNNER_TEMP/xcodegen" -type f -name xcodegen | head -1)"
+            chmod +x "$XCODEGEN_BIN"
+            export PATH="$(dirname "$XCODEGEN_BIN"):$PATH"
+          fi
           cd iosApp && xcodegen generate
 
       - name: Build app (unsigned)
@@ -113,7 +132,14 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build/dd \
             -jobs "$(sysctl -n hw.ncpu)" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=YES \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$PWD/.xcode-cas" \
             COMPILER_INDEX_STORE_ENABLE=NO \
+            CLANG_ENABLE_MODULE_DEBUGGING=NO \
+            SWIFT_SERIALIZE_DEBUGGING_OPTIONS=NO \
+            ENABLE_BITCODE=NO \
             DEBUG_INFORMATION_FORMAT=none \
             SWIFT_COMPILATION_MODE=wholemodule \
             MARKETING_VERSION=${{ steps.version.outputs.value }} \
