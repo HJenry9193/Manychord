@@ -101,13 +101,26 @@ jobs:
       - name: Generate Xcode project (prebuilt XcodeGen)
         run: |
           if ! command -v xcodegen >/dev/null; then
-            curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip
-            unzip -qo "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
-            XCODEGEN_BIN="$(find "$RUNNER_TEMP/xcodegen" -type f -name xcodegen | head -1)"
-            chmod +x "$XCODEGEN_BIN"
-            export PATH="$(dirname "$XCODEGEN_BIN"):$PATH"
+            if curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip \
+              || curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.artifactbundle.zip; then
+              unzip -qo "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+              for bin in $(find "$RUNNER_TEMP/xcodegen" -type f -name xcodegen ! -path "*linux*"); do
+                chmod +x "$bin"
+                if "$bin" --version >/dev/null 2>&1; then
+                  export PATH="$(dirname "$bin"):$PATH"
+                  break
+                fi
+              done
+            fi
+            command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           fi
+          xcodegen --version
           cd iosApp && xcodegen generate
+          if grep -q 'icon\.json' iosApp.xcodeproj/project.pbxproj; then
+            echo "XcodeGen did not recognize .icon bundles; upgrading via Homebrew..."
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+            "$(brew --prefix)/bin/xcodegen" generate
+          fi
 
       - name: Build app (unsigned)
         run: |
@@ -120,7 +133,6 @@ jobs:
             -derivedDataPath build/dd \
             -jobs "$(sysctl -n hw.ncpu)" \
             ARCHS=arm64 \
-            ONLY_ACTIVE_ARCH=YES \
             COMPILATION_CACHE_ENABLE_CACHING=YES \
             COMPILATION_CACHE_CAS_PATH="$PWD/.xcode-cas" \
             COMPILER_INDEX_STORE_ENABLE=NO \
